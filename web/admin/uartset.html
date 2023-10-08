@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<title>串口设置</title>
+		<link rel="stylesheet" href="./css/style.css">
+		<script type="text/javascript" src="./js/jquery.min.js"></script>
+		<script type="text/javascript" src="./js/easyui.min.js"></script>
+		<style type="text/css">
+			html,
+			body {
+				padding: 0;
+				margin: 0;
+				height: 100%;
+				width: 100%
+			}
+
+			body {
+				font-family: "微软雅黑";
+				font-size: 14px;
+				background-color: #CCC;
+				color: #000;
+				box-shadow: inset 0 0 10px rgba(0, 0, 0, .2);
+				display: flex;
+				align-items: center;
+				justify-content: center
+			}
+
+			#main {
+				width: 640px;
+				height: 360px;
+				border: 1px solid rgba(0, 0, 0, .2);
+				box-shadow: 0 0 10px rgba(0, 0, 0, .1);
+				background-color: #fcfcfc;
+				display: flex;
+				flex-direction: column
+			}
+
+			.title {
+				flex: .07;
+				font-size: 20px;
+				color: #1296db;
+				padding: 25px 0 10px;
+				border-bottom: 1px solid #1296db;
+				box-shadow: 0 4px 5px -3px rgba(0, 0, 0, .1);
+				text-align: center;
+				margin: 0 160px
+			}
+
+			.content {
+				flex: .7;
+				color: #1296db;
+				height: 200px;
+				display: flex
+			}
+
+			.content .icon {
+				background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFoAAABaCAMAAAAPdrEwAAAAPFBMVEVHcEwQldsRltoQldoQj98SldsRltsRltsQltsQl9sQl98RltsSltoRltsSldwQltsQltwSltsQldoSltuqpR1MAAAAE3RSTlMAYNAwEIDwwD9AIOCgsJBwUI9vwWl0owAAAx1JREFUWMPtV9uyoyAQlLsgKJH//9eFGVAwnD2baNW+0A+WYXScS9NDpmlgYGBgYGBg4F9ghLoHR37w/Ar3sbCeZxuegOz4JslA7xVEprj5m+slBOlvNou76Hu7rrLe4ue+Y4Dquqija3OfZDHs5bomousH+NtzY0OgTYFe6qXLj925vXRHVwaeDL+6Vm2RgC/hhQ4oMNYc74YgcIstwKqaEj4uXOkny/OlqdavIXis30IIxS/rEFYdM9QYDiVkCe7SMn1pbVwidV4Wrg5NMWAuocs2rMeVBRkDNiHwv7q+LCn4joZI8RqX9HFtDLTx9c7hVFt+jXorUXOImkG8qWwrmBnsvDbqKTSFzd2R7QYSs5BYaxWo9xQJpMGQM6RBJUOzR95dXwgSA06wFRGy7tQMYbKiTklfkMvOo8XPUXyrXJEUviklStbeKnvwelVq47/sovc8voKep5446UfESZqOOLFHBAQY/6Q4Gc+L68QGPrMfxelDECAQU3k6JtEhP3Hvw5iBnKqMRwVyprvi9FWNr1i74vQx5XquSU+cDBEnPedqd7F9PwzcC2+u54xFqSXf2p44YZ/xJ0tlk6Q6ArlsSC7OEwAOC4hOw73kHXHyIbhVYlf5EpaV5oziQ85KFH4uAxhY1ccybXAosQ5BaNLb+KqGbJJsrmiUqXwMtVUAV21Je6udpZfPnVOLE+6dFRgj4GogJYMGHBIODBoOBgT0D7IROE7XqpG1OOGgcmAQ8HEPIeJEyDNlzQaFxA04W3R2WBjDL+LkAjXTjucdlp40FLOjqYUvbJBPLYytFBhX3iIiR6/PpUacjKzEHlPDEyKr+ergnk6N6y2/WFybqziZ+BottNqWIG1uPUuGkp2IhpWfn4fMKIax5Q1/X5y8SPIBRz1POBIuUEHui1OplWjmKjlovd4bAqB6e3WmW04DvRc1tl6ReSaqUaft5rGdy47ysdPk9vk78MKIFqI+8n4JnV8/Qpdld972rVFTN77hKUtw0py6jZU3XPNVbfVE98ry6VGIerw8/B9fPnII6/veNjMNDAwMDAwM/Bf8ASPSW0zOcj2vAAAAAElFTkSuQmCC);
+				background-repeat: no-repeat;
+				background-position: center center;
+				background-size: 55%;
+				flex: .24;
+				margin-top: 15px
+			}
+
+			.content .param {
+				font-size: 14px;
+				flex: .76;
+				display: flex;
+				flex-direction: column
+			}
+
+			.submit {
+				flex: .23;
+				display: flex;
+				align-items: flex-start;
+				justify-content: center
+			}
+		</style>
+		<script language="JavaScript">
+			function save() {
+			
+				
+				var sData = {
+					"SerialController": $("#t1").textbox("getValue"),
+					"SerialBaudRate": $("#t2").textbox("getValue"),
+					"SerialDataBits": $("#t3").textbox("getValue"),
+					"SerialStopBits": $("#t4").textbox("getValue"),
+					"SerialParity": $("#t5").textbox("getValue"),
+				}
+
+				$.ajax({
+					url: "/cgi-bin/SerialSetValue",
+					type: "post",
+					dataType: 'json',
+					contentType: 'application/json',
+					data: JSON.stringify(sData),
+					timeout: 2e3,
+					success: function(e) {
+						if ("OK" == e.Reply) {
+							$.messager.alert("提示", "保存成功，重启后生效！", "info");
+						} else {
+							$.messager.alert("提示", "保存失败！", "info");
+						}
+					}
+				})
+			}
+
+			function Display_Init() {
+				$.ajax({
+					url: "/cgi-bin/getSerialPort",
+					type: "get",
+					cache: !1,
+					timeout: 2e3,
+					dataType: "json",
+					success: function(e) {
+						console.log(e);
+						var serials = [];
+						if (e.data != undefined) {
+							e.data.forEach((element) => {
+								serials.push({
+									value: element,
+									text: element
+								})
+							});
+						}
+
+						$("#t1").combobox({
+							data: serials,
+							valueField: 'value',
+							textField: 'text'
+						});
+
+						$("#t2").combobox({
+							data: [{
+								value: "115200",
+								text: "115200"
+							}, {
+								value: "9600",
+								text: "9600"
+							}, ],
+							valueField: 'value',
+							textField: 'text'
+						});
+
+
+						$("#t3").combobox({
+							data: [{
+									value: "8",
+									text: "8"
+								},
+								{
+									value: "7",
+									text: "7"
+								},
+							],
+							valueField: 'value',
+							textField: 'text'
+						});
+
+
+						$("#t4").combobox({
+							data: [{
+									value: "1",
+									text: "1"
+								},
+								{
+									value: "2",
+									text: "2"
+								},
+							],
+							valueField: 'value',
+							textField: 'text'
+						});
+
+
+						$("#t5").combobox({
+							data: [{
+									value: "N",
+									text: "N"
+								},
+								{
+									value: "O",
+									text: "O"
+								},
+								{
+									value: "E",
+									text: "E"
+								},
+							],
+							valueField: 'value',
+							textField: 'text'
+						});
+
+
+						if (e.setting != undefined) {
+							console.log(e.setting);
+							if (e.setting.SerialController == undefined) {
+								$("#t1").textbox("setValue", "");
+							} else {
+								$("#t1").textbox("setValue", e.setting.SerialController);
+							}
+
+							if (e.setting.SerialBaudRate == undefined) {
+								$("#t2").numberbox("setValue", "115200");
+							} else {
+								$("#t2").numberbox("setValue", e.setting.SerialBaudRate);
+							}
+
+							$("#t3").numberbox("setValue", "8");
+							if (e.setting.SerialDataBits == undefined) {
+								$("#t3").numberbox("setValue", "8");
+							} else {
+								$("#t3").numberbox("setValue", e.setting.SerialDataBits);
+							}
+							if (e.setting.SerialStopBits == undefined) {
+								$("#t4").numberbox("setValue", "1");
+							} else {
+								$("#t4").numberbox("setValue", e.setting.SerialStopBits);
+							}
+
+							if (e.setting.SerialParity == undefined) {
+								$("#t5").textbox("setValue", "N");
+							} else {
+								$("#t5").textbox("setValue", e.setting.SerialParity);
+							}
+						}
+					}
+				})
+			}
+			$(document).ready(function() {
+				Display_Init()
+			});
+		</script>
+	</head>
+	<body>
+		<div id="main">
+			<div class="title">串口通讯设置</div>
+			<div class="content">
+				<div class="icon"></div>
+				<div class="param">
+
+					<div style="margin:15px 10px 10px 10px">
+						<div style="margin-right:5px;float:left;line-height:24px">串 口 ：</div>
+						<input id="t1" style="width:240px;height:24px" class="easyui-textbox"
+							data-options="required:true,novalidate:true">
+					</div>
+					<div style="margin:10px 10px">
+						<div style="margin-right:5px;float:left;line-height:24px">波 特 率：</div>
+						<input id="t2" style="width:240px;height:24px" class="easyui-numberbox"
+							data-options="required:true,novalidate:true">
+					</div>
+					<div style="margin:10px 10px">
+						<div style="margin-right:5px;float:left;line-height:24px">数 据 位：</div>
+						<input id="t3" style="width:240px;height:24px" class="easyui-numberbox"
+							data-options="required:true,novalidate:true">
+					</div>
+					<div style="margin:10px 10px">
+						<div style="margin-right:5px;float:left;line-height:24px">停 止 位：</div>
+						<input id="t4" style="width:240px;height:24px" class="easyui-numberbox"
+							data-options="required:true,novalidate:true">
+					</div>
+					<div style="margin:10px 10px">
+						<div style="margin-right:5px;float:left;line-height:24px">奇偶校验：</div>
+						<input id="t5" style="width:240px;height:24px" class="easyui-textbox"
+							data-options="required:true,novalidate:true">
+					</div>
+
+				</div>
+			</div>
+			<div class="submit"><a href="#" class="easyui-linkbutton" style="padding:1px 0" onclick="save()"><span
+						style="padding:0 35px;letter-spacing:2px;font-size:14px">保存</span></a></div>
+		</div>
+	</body>
+</html>

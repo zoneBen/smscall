@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<title>短信收件箱</title>
+		<link rel="stylesheet" href="./css/style.css">
+		<script type="text/javascript" src="./js/jquery.min.js"></script>
+		<script type="text/javascript" src="./js/easyui.min.js"></script>
+		<style type="text/css">
+			html,
+			body {
+				padding: 0;
+				margin: 0;
+				height: 100%;
+				width: 100%
+			}
+
+			body {
+				font-family: "微软雅黑";
+				font-size: 14px;
+				background-color: #CCC;
+				color: #000;
+				box-shadow: inset 0 0 10px rgba(0, 0, 0, .2)
+			}
+
+			#main {
+				padding: 5px
+			}
+
+			input[type=radio] {
+				vertical-align: middle;
+				line-height: 18px;
+				height: 18px;
+				margin: 0 5px
+			}
+		</style>
+		<script language="JavaScript">
+			function endEditing() {
+				return void 0 == editIndex ? !0 : $(id).datagrid("validateRow", editIndex) ? ($(id).datagrid("endEdit",
+					editIndex), editIndex = void 0, !0) : !1
+			}
+
+			function onClickRow(e) {
+				editIndex != e && (endEditing() ? ($(id).datagrid("selectRow", e).datagrid("beginEdit", e), editIndex = e) : $(
+					id).datagrid("selectRow", editIndex))
+			}
+
+			function append() {
+				if (endEditing()) {
+					var e = getCookie("roles");
+					if ("User" == e) return void $.messager.alert("提示", "权限不足，管理员或超级管理员具备修改权限！", "info");
+					if ($(id).datagrid("getRows").length >= 20) return $.messager.alert("提示", "联系人添加失败，最大可添加20个联系人！", "info"), !
+					1;
+					$(id).datagrid("appendRow", {}), editIndex = $(id).datagrid("getRows").length - 1, $(id).datagrid(
+						"selectRow", editIndex).datagrid("beginEdit", editIndex)
+				}
+			}
+
+			function removeit() {
+				void 0 != editIndex && ($(id).datagrid("cancelEdit", editIndex).datagrid("deleteRow", editIndex), editIndex =
+					void 0)
+			}
+
+			function accept() {
+				if (endEditing()) {
+					var e = getCookie("roles");
+					if ("User" == e) return void $.messager.alert("提示", "权限不足，管理员或超级管理员具备修改权限！", "info");
+					for (var t = $(id).datagrid("getData"), i = 0; i < t.rows.length - 1; i++)
+						for (var d = 0; d < t.rows.length - 1 - i; d++)
+							if (parseInt(t.rows[d].priority) > parseInt(t.rows[d + 1].priority)) {
+								var a = t.rows[d];
+								t.rows[d] = t.rows[d + 1], t.rows[d + 1] = a
+							} var n = obj2str(t.rows);
+					$.post(url, n, function(e) {
+						"OK" == e ? $.messager.alert("提示", "保存成功！注意：设备重启后生效！", "info") : $.messager.alert("提示", "保存失败！",
+							"info")
+					}), $(id).datagrid("acceptChanges")
+				}
+			}
+
+			function reject() {
+				$(id).datagrid("rejectChanges"), editIndex = void 0
+			}
+
+			function cancelEdit() {
+				endEditing()
+			}
+
+			function statusFormatter(e) {
+				return "OK" == e ?
+					"<div style='font-weight:700;color:yellow;background-color:green;margin:0px;padding:0px;'>成功！</div>" :
+					"<div style='font-weight:700;color:red;background-color:#CCCCCC;'>失败！</div>"
+			}
+
+			function Dategrid_Init(e, t) {
+				$(e).datagrid({
+					striped: !0,
+					rownumbers: !0,
+					singleSelect: !0,
+					url: "/cgi-bin/RevMessages",
+					method: "get",
+					loadMsg: "加载中，请等待......",
+					columns: [
+						[{
+							field: "CreateTime",
+							title: "创建时间",
+							width: "150px",
+							align: "center",
+							editor: {
+								type: "validatebox",
+								options: {
+									validType: "length[2,10]",
+									required: !0
+								}
+							}
+						}, {
+							field: "From",
+							title: "发送方",
+							width: "150px",
+							align: "center",
+							editor: {
+								type: "validatebox",
+								options: {
+									validType: "mobile",
+									required: !0
+								}
+							}
+						}, {
+							field: "To",
+							title: "接收方",
+							width: "150px",
+							align: "center",
+							editor: {
+								type: "validatebox",
+								options: {
+									validType: ["email", "length[5,48]"],
+									required: !0
+								}
+							}
+						}, {
+							field: "Content",
+							title: "信息内容",
+							width: "450px",
+							align: "center",
+						}, {
+							field: "Status",
+							title: "状态",
+							width: "80px",
+							align: "center",
+							formatter: statusFormatter
+						}, {
+							field: "Remark",
+							title: "备注",
+							width: "400px",
+							align: "center",
+							editor: "text"
+						}]
+					],
+					loadFilter: function(e) {
+						if (e.total) return $("#TO1").combobox("loadData", e.rows), e;
+						var t = {
+							total: 0,
+							rows: []
+						};
+						return t.total = e.length, t.rows = e, $("#TO1").combobox("loadData", e), t
+					},
+					onClickRow: onClickRow
+				})
+			}
+			$.ajaxSetup({
+				cache: !1
+			});
+			var editIndex = void 0,
+				id = "#dg",
+				url = "../../../1/control_panel/contact_list.cfg",
+				contact = [];
+			$(document).ready(function() {
+				Dategrid_Init(id, url)
+			}), $(window).bind("resize", function() {
+				$("#dg").datagrid("resize")
+			});
+		</script>
+	</head>
+	<body>
+		<div id="main">
+			<table id="dg"></table>
+		</div>
+	</body>
+</html>

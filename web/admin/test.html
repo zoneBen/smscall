@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<title>短信电话测试</title>
+		<link rel="stylesheet" href="./css/style.css">
+		<script type="text/javascript" src="./js/jquery.min.js"></script>
+		<script type="text/javascript" src="./js/easyui.min.js"></script>
+		<style type="text/css">
+			body,
+			html {
+				padding: 0;
+				margin: 0;
+				height: 100%;
+				width: 100%
+			}
+
+			body {
+				font-family: "微软雅黑";
+				font-size: 14px;
+				background-color: #CCC;
+				color: #000;
+				box-shadow: inset 0 0 10px rgba(0, 0, 0, .2);
+				display: flex;
+				align-items: center;
+				justify-content: center
+			}
+
+			#main {
+				width: 640px;
+				height: 360px;
+				border: 1px solid rgba(0, 0, 0, .2);
+				box-shadow: 0 0 10px rgba(0, 0, 0, .1);
+				background-color: #fcfcfc;
+				display: flex;
+				flex-direction: column
+			}
+
+			.title {
+				flex: .07;
+				font-size: 20px;
+				color: #1296db;
+				padding: 25px 0 10px;
+				border-bottom: 1px solid #1296db;
+				box-shadow: 0 4px 5px -3px rgba(0, 0, 0, .1);
+				text-align: center;
+				margin: 0 160px
+			}
+
+			.content {
+				flex: .71;
+				color: #1296db;
+				height: 200px;
+				display: flex
+			}
+
+			.content .icon {
+				background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEVHcEwQj98Ql98SltoQl9sQldoQldoSltsRldsRltsRldsRltoRldsQltwQltsSldwRldoQldoSltsSlttNQig4AAAAE3RSTlMAECCgQGAwgPDAsNDgUHCQz2+P/4N3HgAAAitJREFUWMPtV9uWgyAMFOUWVLTl//91C9gqJGC6j3s2D60qDJPbgMPwb10TBmwAM/52vrIh2+P7hcGpQYWPbcM6ATyZVHReeAkX29Ov1az17TnPenE6Eu85HMxlYX1hlMwxACJ1I6c43BzBTFOlj38MgMg0p2ARx6M5BJX/gmQDDKMUn2cy+Q48APv2HUU3uiDuAdzpfFVXIYSZU39xobGRXjMw0wD4ccyLFRyANVKYSGKGV8uQ8m4KewZmBJK3RRt8WcjJB9sA4LW1mELTgBFEnTt3Xn0RAwnMhs6tZ33TMcVRsZkuZbhHyCo2ia5UqJsSCv5uAdX3/3itF6tO99/XxRBaDN8v9wuWPSTijdDIBRTg512eU9DcqSj5sls+ZGvWKm8UyMZadI+J2OstkNKG2z3nhIjaTAlGIrBSScNR1xQFR6GqQOc9sl0Ixb2Cige8LDdGvHqKmq7uKy7qaVe/3ZAHChVFoSZ1fJd6Oyr3DFUDbN3dR2PF1DJaCk00jWN+DZmkiyszazW26dxHZYyxT5FIF9OIGn+rANTQzUJZJLJ6ghn0s8AAWGsA/yXAMMpeFmS1fZrWxtnKgq8mSHpHbwNslVMCRelyVmjJn6wHSlrHqQIbEbOJOlOkobpViIBFhnUS/mwACju1CyYAYEXKheN4CBO5ASax3hkH0REap+45fxg8uhhaufwxQXAVc2Bb4wCxcec3YyWBMx16To7edT1ZnP/1R+DftR+Q4Ub9MPXPHwAAAABJRU5ErkJggg==);
+				background-repeat: no-repeat;
+				background-position: center center;
+				background-size: 50%;
+				flex: .24;
+				margin-top: 10px
+			}
+
+			.content .param {
+				font-size: 14px;
+				flex: .76;
+				display: flex;
+				flex-direction: column
+			}
+
+			.submit {
+				flex: .22;
+				display: flex;
+				align-items: flex-start;
+				justify-content: center
+			}
+		</style>
+		<script language="JavaScript">
+			function test(sendType) {
+				if (0 != $("#t1").textbox("isValid")) {
+					if (0 != $("#t0").textbox("isValid")) {
+						var sData = {
+							"Type":sendType,
+							"To":$("#t0").textbox("getValue"),
+							"Text":$("#t1").textbox("getValue"),
+						}
+						$.ajax({
+							url: "/cgi-bin/NoticePush",
+							type: "post",
+							dataType: 'json',
+							contentType: 'application/json',
+							data: JSON.stringify(sData),
+							timeout: 2e3,
+							success: function(e) {
+								if ("OK" == e.Reply){
+									if(sendType=="SMS"){
+										$.messager.alert("提示", "发送成功！", "info");
+									}else{
+										$.messager.alert("提示", "拨打成功！", "info");
+									}
+								}else{
+									if(sendType=="SMS"){
+										$.messager.alert("提示", "发送失败！", "info");
+									}else{
+										$.messager.alert("提示", "拨打失败！", "info");
+									}
+								}
+							}
+						})
+					} else $.messager.alert("提示", "请输入正确的手机号码！ ", "info");
+				} else $.messager.alert("提示", "请输入信息内容", "info");
+
+			}
+
+			$(document).ready(function() {
+				$("#t1").textbox("setValue", "智能告警服务系统测试信息");
+			});
+
+		</script>
+	</head>
+	<body>
+		<div id="main">
+			<div class="title">通讯测试</div>
+			<div class="content">
+				<div class="icon"></div>
+				<div class="param">
+
+					<div style="margin:35px 10px 8px 10px">
+						<div style="margin-right:18px;float:left;line-height:24px">号码：</div><input id="t0"
+							style="width:200px;height:24px" class="easyui-textbox"
+							data-options="required:true,validType:'byteLen[8,13]',novalidate:true">
+					</div>
+
+					<div style="margin:8px 10px 8px 10px">
+						<div style="margin-right:18px;float:left;line-height:24px">内容：</div><input id="t1"
+							style="width:200px;height:100px" class="easyui-textbox" data-options="required:true">
+					</div>
+				</div>
+			</div>
+
+			<div class="submit"><a href="#" class="easyui-linkbutton" style="padding:1px 5px"
+					onclick="test('SMS')"><span
+						style="padding:5px 35px;letter-spacing:2px;font-size:14px">发送短信</span></a>
+				<a href="#" class="easyui-linkbutton" style="padding:1px 5px" onclick="test('Call')"><span
+						style="padding:5px 35px;letter-spacing:2px;font-size:14px">拨打电话</span></a>
+			</div>
+		</div>
+	</body>
+</html>

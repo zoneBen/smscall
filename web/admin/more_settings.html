@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<title>更多功能设置</title>
+
+		<link rel="stylesheet" href="./css/style.css">
+		<script type="text/javascript" src="./js/jquery.min.js"></script>
+		<script type="text/javascript" src="./js/easyui.min.js"></script>
+
+		<style type="text/css">
+			html,
+			body {
+				padding: 0px;
+				margin: 0px;
+				height: 100%;
+				width: 100%;
+			}
+
+			body {
+				font-family: "微软雅黑";
+				font-size: 14px;
+				background-color: #CCC;
+				color: #000;
+				box-shadow: inset 0px 0px 10px rgba(0, 0, 0, 0.2);
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+
+			#main {
+				width: 640px;
+				height: 360px;
+				border: 1px solid rgba(0, 0, 0, 0.2);
+				box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
+				background-color: #fcfcfc;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.title {
+				flex: 0.07;
+				font-size: 20px;
+				color: #1296db;
+				padding: 25px 0px 10px;
+				border-bottom: 1px solid #1296db;
+				box-shadow: 0 4px 5px -3px rgba(0, 0, 0, 0.1);
+				text-align: center;
+				margin: 0px 160px;
+			}
+
+			.content {
+				flex: 0.70;
+				color: #1296db;
+				height: 200px;
+				display: flex;
+			}
+
+			.content .icon {
+				background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFoAAABaCAMAAAAPdrEwAAAAMFBMVEVHcEwSldsQl9sRltsQltsQltwQj98RltsQl98SldwQldoRldsSldoRltsQlNsSltvtSl0iAAAAD3RSTlMAgD/Aa1AQ8CCQMNyfr09r+J/BAAAA8klEQVRYw+2XQQ6FIAxEpdIKiHL/235XCgntR106b+v0pcFEmWkCADwkuVkhUp2jOJa78MXADeZ8zxwWa6Sc+wQzVkJ/6agdlaueOVvt+uOkvoZSZqihhhpqqKGGGmpVLe/UfIyTQq5GvK3u3cxkNUfS2AVuCd2LquFeqmXYcC/KmQo7BR/GciyoEuBDUNb64MbN10bNZX7QG/OVi1auW+L+9MFzn1TGPmPt0k47Km57o9dy/vVfRs0R1FBDDTXUUEP9TbW8U3Mp6670xq3tjbOS27cnvfHqg2L3RrndG3kstybtqLzSB6nZRcgN5QAAd/gBOjphAu5AOY4AAAAASUVORK5CYII=");
+				background-repeat: no-repeat;
+				background-position: center center;
+				background-size: 55%;
+				flex: 0.24;
+				margin-top: 15px;
+			}
+
+			.content .param {
+				font-size: 14px;
+				flex: 0.76;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.submit {
+				flex: 0.23;
+				display: flex;
+				align-items: flex-start;
+				justify-content: center;
+			}
+		</style>
+		<script language="JavaScript">
+			function save() {
+				var sData = {
+					"feiUpateCycleTime": $("#t1").textbox("getValue"),
+					"feiBalanceLow": $("#t2").textbox("getValue"),
+					"feiBalanceNote": $("#t3").textbox("getValue"),
+					"feiNotePhone": $("#t4").textbox("getValue"),
+					"noAnswerSendSms": $("#t5").textbox("getValue"),
+				}
+				
+				$.ajax({
+					url: "/cgi-bin/MoreSetValue",
+					type: "post",
+					dataType: 'json',
+					contentType: 'application/json',
+					data: JSON.stringify(sData),
+					timeout: 2e3,
+					success: function(e) {
+						if ("OK" == e.Reply) {
+							$.messager.alert("提示", "保存成功！", "info");
+						} else {
+							$.messager.alert("提示", "保存失败！", "info");
+						}
+					}
+				})
+			}
+
+			function Display_Init() {
+				$.ajax({
+					url: "/cgi-bin/sysconfig",
+					type: "get",
+					cache: !1,
+					timeout: 2e3,
+					dataType: "json",
+					success: function(e) {
+						$("#t3").combobox({
+							data: [{
+								value: "启用",
+								text: "启用"
+							}, {
+								value: "禁用",
+								text: "禁用"
+							}, ],
+							valueField: 'value',
+							textField: 'text'
+						});
+						
+						$("#t5").combobox({
+							data: [{
+								value: "启用",
+								text: "启用"
+							}, {
+								value: "禁用",
+								text: "禁用"
+							}, ],
+							valueField: 'value',
+							textField: 'text'
+						});
+						
+						
+						if (e.feiUpateCycleTime == undefined) {
+							$("#t1").numberbox("setValue", "");
+						} else {
+							$("#t1").numberbox("setValue", e.feiUpateCycleTime);
+						}
+
+						if (e.feiBalanceLow == undefined) {
+							$("#t2").textbox("setValue", "");
+						} else {
+							$("#t2").textbox("setValue", e.feiBalanceLow);
+						}
+
+						if (e.feiBalanceNote == undefined) {
+							$("#t3").textbox("setValue", "");
+						} else {
+							$("#t3").textbox("setValue", e.feiBalanceNote);
+						}
+						
+						if (e.feiNotePhone == undefined) {
+							$("#t4").textbox("setValue", "");
+						} else {
+							$("#t4").textbox("setValue", e.feiNotePhone);
+						}
+						
+						if (e.noAnswerSendSms == undefined) {
+							$("#t5").textbox("setValue", "");
+						} else {
+							$("#t5").textbox("setValue", e.noAnswerSendSms);
+						}
+
+					}
+				});
+			}
+			$(document).ready(function() {
+				Display_Init();
+			});
+		</script>
+	</head>
+
+	<body>
+		<div id="main">
+			<div class="title">更多功能设置</div>
+			<div class="content">
+				<div class="icon"></div>
+				<div class="param">
+
+					<div style="margin:15px 10px 10px 13px;">
+						<div style="margin-right:20px; float: left; line-height: 24px;">余额查询周期（时） ：</div>
+						<input id="t1" style="width:180px;height: 24px;" class="easyui-numberbox"
+							data-options="required:true,novalidate:true">
+					</div>
+
+					<div style="margin:8px 10px 10px 13px;">
+						<div style="margin-right:20px; float: left; line-height: 24px;">最低余额（元） ：</div>
+						<input id="t2" style="width:180px;height: 24px;" class="easyui-textbox"
+							data-options="required:true,novalidate:true">
+					</div>
+
+					<div style="margin:8px 10px 10px 13px;">
+						<div style="margin-right:20px; float: left; line-height: 24px;">余额不足提醒 ：</div>
+						<input id="t3" style="width:180px;height: 24px;" class="easyui-textbox"
+							data-options="required:true,novalidate:true">
+					</div>
+
+					<div style="margin:8px 10px 10px 13px;">
+						<div style="margin-right:20px; float: left; line-height: 24px;">提醒收件人 ：</div>
+						<input id="t4" style="width:180px;height: 24px;" class="easyui-textbox"
+							data-options="required:true,novalidate:true">
+					</div>
+
+					<div style="margin:8px 10px 10px 13px;">
+						<div style="margin-right:7px; float: left; line-height: 24px;">电话失败转短信 ：</div>
+						<input id="t5" style="width:180px;height: 24px;" class="easyui-textbox"
+							data-options="required:true,novalidate:true">
+					</div>
+
+				</div>
+			</div>
+			<div class="submit">
+				<a href="#" class="easyui-linkbutton" style="padding: 1px 0px;" onclick="save()"> <span
+						style="padding: 1px 35px;letter-spacing: 2px;font-size: 14px;">保存</span></a>
+			</div>
+		</div>
+		</div>
+	</body>
+</html>

@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="UTF-8">
+		<meta name="renderer" content="webkit">
+		<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+		<title>智能告警服务系统</title>
+		<link rel="stylesheet" href="./css/style.css">
+		<script type="text/javascript" src="./js/jquery.min.js"></script>
+		<script type="text/javascript" src="./js/easyui.min.js"></script>
+		<style type="text/css">
+			.pace {
+				border-radius: 10px;
+				background-clip: padding-box;
+				-webkit-pointer-events: none;
+				pointer-events: none;
+				-webkit-user-select: none;
+				-moz-user-select: none;
+				user-select: none;
+				position: fixed;
+				margin: auto;
+				top: 9pt;
+				left: 0;
+				right: 0;
+				bottom: 0;
+				width: 200px;
+				height: 25px;
+				border: 2px solid #29d;
+				background-color: #fff
+			}
+
+			.pace,
+			.pace .pace-progress {
+				-ms-box-sizing: border-box;
+				-o-box-sizing: border-box;
+				box-sizing: border-box;
+				z-index: 2000
+			}
+
+			.pace .pace-progress {
+				border-radius: 5px;
+				background-clip: padding-box;
+				-webkit-transition: width 1s ease-in-out 1s linear;
+				transition: width 1s ease-in-out 1s linear;
+				-webkit-transform: translate3d(0, 0, 0);
+				transform: translate3d(0, 0, 0);
+				max-width: 190px;
+				position: fixed;
+				display: block;
+				position: absolute;
+				left: 3px;
+				top: 3px;
+				height: 15px;
+				font-size: 9pt;
+				background: #29d;
+				color: #29d;
+				line-height: 60px;
+				font-weight: 700;
+				font-family: Helvetica, Arial, Lucida Grande, sans-serif
+			}
+
+			.pace .pace-progress:after {
+				content: attr(data-progress-text);
+				display: inline-block
+			}
+
+			.pace.pace-inactive {
+				display: none
+			}
+
+			body {
+				font-family: "微软雅黑"
+			}
+
+			.header,
+			body {
+				padding: 0;
+				margin: 0
+			}
+
+			.header {
+				background-color: #152148;
+				height: 59px
+			}
+
+			#logo {
+				height: 50px;
+				margin: 5px 0 0 25px;
+				float: left
+			}
+
+			#sysname {
+				float: left;
+				font-size: 28px;
+				color: #f4f4f4;
+				margin: 13px 0 0 10px;
+				text-shadow: 0 0 1px rgba(0, 0, 0, .2)
+			}
+
+			#sysname small {
+				font-size: 55%;
+				color: #fafafa;
+				vertical-align: text-bottom
+			}
+
+			.cancel_restart {
+				position: absolute;
+				right: 5px;
+				bottom: 5px
+			}
+
+			#menu_nav .tree-node {
+				padding: 4px 0 0;
+				border-bottom: 2px groove #fefefe
+			}
+
+			#menu_nav .tree-node-hover {
+				padding-left: 3px;
+				background-color: #3da5fc
+			}
+
+			#menu_nav .tree-indent {
+				width: 0
+			}
+
+			#menu_nav .tree-title {
+				padding: 0 5px
+			}
+
+			#menu_nav .accordion-body {
+				background-color: #152148;
+				color: #FFF;
+				border: 1px solid #e3e3e3;
+				box-shadow: inset 1px 1px 1px rgba(0, 0, 0, .05);
+				margin-bottom: 1px
+			}
+
+			.footer {
+				line-height: 50px;
+				background: #152148;
+				text-align: center;
+				color: #f0f0f0
+			}
+		</style>
+		<script type="text/javascript">
+			function TabClose() {
+				$(".tabs-inner").dblclick(function() {
+					var A = $(this).children(".tabs-closable").text();
+					$("#tab_center").tabs("close", A)
+				}), $(".tabs-inner").bind("contextmenu", function(A) {
+					$("#TabsMenu").menu("show", {
+						left: A.pageX,
+						top: A.pageY
+					});
+					var e = $(this).children(".tabs-closable").text();
+					return $("#TabsMenu").data("curTabTitle", e), $("#tab_center").tabs("select", e), !1
+				})
+			}
+
+			function TabCloseEven() {
+				$("#TabsMenu").menu({
+					onClick: function(A) {
+						var e = $(this).data("curTabTitle"),
+							t = $(A.target).attr("title"),
+							n = $("#tab_center");
+						if ("refresh" === t) return void n.tabs("getTab", e).panel("refresh");
+						if ("close" === t) {
+							var r = n.tabs("getTab", e);
+							return void(r.panel("options").closable && n.tabs("close", e))
+						}
+						var o = n.tabs("tabs"),
+							s = [];
+						$.each(o, function() {
+							var A = $(this).panel("options");
+							A.closable && A.title != e && "closeOther" === t ? s.push(A.title) : A
+								.closable && "closeAll" === t && s.push(A.title)
+						});
+						for (var i = 1; i < s.length; i++) n.tabs("close", s[i])
+					}
+				})
+			}
+
+			function AddTab(A, e, t) {
+				if ($("#tab_center").tabs("exists", A)) {
+					$("#tab_center").tabs("select", A);
+					var n = $("#tab_center").tabs("getSelected"),
+						r = $(n.panel("options").content).attr("src");
+					void 0 != r && "Home" != n.panel("options").title && t.indexOf("htm") > -1 ? $("#tab_center").tabs(
+						"update", {
+							tab: n,
+							options: {
+								content: '<div style="overflow:hidden;width:100%;height:100%;"><iframe src="' + t +
+									'" frameborder="0" scrolling="auto" style="border:0;width:100%;height:100%;"></iframe></div>'
+							}
+						}) : $("#tab_center").tabs("update", {
+						tab: n,
+						options: {
+							iconCls: e,
+							href: r
+						}
+					})
+				} else void 0 != t && t.indexOf("htm") > -1 ? $("#tab_center").tabs("add", {
+					id: e,
+					title: A,
+					closable: !0,
+					iconCls: e,
+					content: '<div style="overflow:hidden;width:100%;height:100%;"><iframe src="' + t +
+						'" frameborder="0" scrolling="auto" style="border:0;width:100%;height:100%;"></iframe></div>'
+				}) : $("#tab_center").tabs("add", {
+					title: A,
+					closable: !0,
+					iconCls: e,
+					href: t
+				});
+				TabCloseEven(), TabClose()
+			}
+
+
+			function restart_ok() {
+				$.ajax({
+					url: "cgi_bin/expire",
+					type: "get",
+					cache: !1,
+					timeout: 2e3,
+					dataType: "json",
+					success: function() {
+						$.messager.progress("close"), setCookie("roles", "None_Auth", 0), window.location.href = "/"
+					},
+					error: function() {
+						setTimeout("restart_ok()", 1e3)
+					}
+				})
+			}
+
+			function toggleframe(src) {
+				var iframe = document.getElementById("showFrame");
+				iframe.src = src;
+			}
+		</script>
+	</head>
+	<body class="easyui-layout">
+		<div data-options="region:'north',border:false" class="header"><img id="logo">
+			<div id="sysname">智能告警服务系统</div>
+			<div class="cancel_restart"><a href="javascript:void(0)" class="easyui-menubutton"
+					style="width:120px;color: #FFF;" data-options="menu:'#logout_Menu',iconCls:'icon-logout'">重启系统</a>
+				<div id="logout_Menu" style="width:120px">
+					<div data-options="iconCls:'icon-restart'" id="restart">重启系统</div>
+				</div>
+			</div>
+		</div>
+		<div data-options="region:'south',border:false" class="footer"><span id="company">智能告警服务系统</span></div>
+		<div data-options="region:'west'" title="导航" style="width:150px">
+			<div class="easyui-accordion" id="menu_nav" data-options="fit:true,border:false">
+				<div title="控制面板" style="padding:10px">
+					<ul id="control_panel_menu" class="tree">
+						<li>
+							<div id="_easyui_tree_1" class="tree-node"><span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-run-status"></span><span class="tree-title"
+									onclick="toggleframe('./system_state.html')">系统运行状态</span></div>
+						</li>
+
+						<li>
+							<div id="_easyui_tree_1" class="tree-node"><span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-msg"></span><span class="tree-title"
+									onclick="toggleframe('./msg_send.html')">短信发件箱</span></div>
+						</li>
+
+						<li>
+							<div id="_easyui_tree_1" class="tree-node"><span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-msg"></span><span class="tree-title"
+									onclick="toggleframe('./msg_rev.html')">短信收件箱</span></div>
+						</li>
+
+						<li>
+							<div id="_easyui_tree_1" class="tree-node"><span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-contacts"></span><span class="tree-title"
+									onclick="toggleframe('./call_list.html')">电话呼出记录</span></div>
+						</li>
+
+						<li>
+							<div id="_easyui_tree_5" class="tree-node" onclick="toggleframe('./uartset.html')"><span
+									class="tree-indent"></span><span class="tree-icon tree-file icon-set"></span><span
+									class="tree-title">串口通讯设置</span>
+							</div>
+						</li>
+						<li>
+							<div id="_easyui_tree_6" onclick="toggleframe('./balance.html')" class="tree-node"><span
+									class="tree-indent"></span><span
+									class="tree-icon tree-file icon-balance"></span><span
+									class="tree-title">余额查询设置</span></div>
+						</li>
+
+						<li>
+							<div id="_easyui_tree_8" onclick="toggleframe('./port_setting.html')" class="tree-node">
+								<span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-server"></span><span
+									class="tree-title">服务端口设置</span>
+							</div>
+						</li>
+
+						<li>
+							<div id="_easyui_tree_7" onclick="toggleframe('./more_settings.html')" class="tree-node">
+								<span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-device-type"></span><span
+									class="tree-title">更多功能设置</span>
+							</div>
+						</li>
+						<li>
+							<div id="_easyui_tree_7" onclick="toggleframe('./test.html')" class="tree-node">
+								<span class="tree-indent"></span><span
+									class="tree-icon tree-file icon-device-type"></span><span
+									class="tree-title">短信电话测试</span>
+							</div>
+						</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+		<div data-options="region:'center'" title="" class="panel-body panel-body-noheader layout-body panel-noscroll"
+			style="width: 704px; height: 839px;">
+			<div id="tab_center" class="easyui-tabs tabs-container easyui-fluid"
+				data-options="fit:true,border:false,tabHeight:25" style="width: 704px; height: 839px;">
+				<iframe id="showFrame" src="./system_state.html" frameborder="0" scrolling="auto"
+					style="border:0;width:100%;height:100%;"></iframe>
+			</div>
+		</div>
+		</div>
+		<div id="TabsMenu" style="width: 100px; display: none">
+			<div title="refresh" data-options="iconCls:'icon-reload'">刷新</div>
+			<div class="menu-sep"></div>
+			<div title="close" data-options="iconCls:'icon-cancel'">关闭</div>
+			<div title="closeOther" data-options="iconCls:'icon-cancel'">关闭其他</div>
+			<div title="closeAll" data-options="iconCls:'icon-cancel'">关闭所有</div>
+		</div>
+	</body>
+</html>
