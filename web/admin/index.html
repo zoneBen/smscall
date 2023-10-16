@@ -216,18 +216,19 @@
 			}
 
 
-			function restart_ok() {
+			function restart() {
 				$.ajax({
-					url: "cgi_bin/expire",
+					url: "/cgi-bin/Restart",
 					type: "get",
 					cache: !1,
 					timeout: 2e3,
 					dataType: "json",
-					success: function() {
-						$.messager.progress("close"), setCookie("roles", "None_Auth", 0), window.location.href = "/"
-					},
-					error: function() {
-						setTimeout("restart_ok()", 1e3)
+					success: function(e) {
+						if ("OK" == e.Reply) {
+							$.messager.alert("提示", "重启成功！", "info");
+						} else {
+							$.messager.alert("提示", "重启失败！", "info");
+						}
 					}
 				})
 			}
@@ -244,7 +245,7 @@
 			<div class="cancel_restart"><a href="javascript:void(0)" class="easyui-menubutton"
 					style="width:120px;color: #FFF;" data-options="menu:'#logout_Menu',iconCls:'icon-logout'">重启系统</a>
 				<div id="logout_Menu" style="width:120px">
-					<div data-options="iconCls:'icon-restart'" id="restart">重启系统</div>
+					<div data-options="iconCls:'icon-restart'" id="restart" onclick="restart()">重启系统</div>
 				</div>
 			</div>
 		</div>

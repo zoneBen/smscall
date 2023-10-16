@@ -48,12 +48,12 @@ func (s *SmsDev) Error() string {
 
 func (s *SmsDev) Init() error {
 	var err error
-	config := &serial.Config{
+	params := &serial.Config{
 		Name:        s.Conf.Controller,
 		Baud:        s.Conf.BaudRate,
-		ReadTimeout: time.Duration(s.Conf.TimeOut) * time.Millisecond,
+		ReadTimeout: time.Millisecond * 500,
 	}
-	s.SerialPort, err = serial.OpenPort(config)
+	s.SerialPort, err = serial.OpenPort(params)
 	s.Write = s.SerialPort
 	s.Close = s.SerialPort
 	s.Read = s.SerialPort
@@ -71,8 +71,8 @@ func (s *SmsDev) Init() error {
 
 func (s *SmsDev) Check() error {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT\r"))
+	s.Lock.Unlock()
 	if strings.Contains(string(revbuf), "OK") {
 		return nil
 	}
@@ -80,27 +80,48 @@ func (s *SmsDev) Check() error {
 }
 
 func (s *SmsDev) Query(cmd []byte) ([]byte, error) {
-	return s.QueryWithWaitTime(cmd, 100)
+	return s.QueryWithWaitTime(cmd, 50)
 }
 func (s *SmsDev) QueryWithWaitTime(cmd []byte, timeWaite int) ([]byte, error) {
-
+	fmt.Printf("send: %s\n", cmd)
 	revbuf := make([]byte, 4096)
 	var out []byte
-	s.Write.Write(cmd)
-	time.Sleep(time.Duration(timeWaite) * time.Millisecond)
-	n, err := s.Read.Read(revbuf)
-	time.Sleep(time.Duration(timeWaite) * time.Millisecond)
+	write, err := s.Write.Write(cmd)
+	fmt.Printf("send ok %d\n", write)
 	if err != nil {
-		return out, nil
+		fmt.Printf("写入数据失败 %s \n", cmd)
+		return out, err
 	}
-	out = revbuf[:n]
+	var readTime int
+	var readSize int
+	for {
+		time.Sleep(time.Duration(timeWaite) * time.Millisecond)
+		fmt.Printf("read-->\n")
+		n, err := s.Read.Read(revbuf)
+		fmt.Printf("read ok %d \n", n)
+		if err == nil {
+			if n > 0 {
+				out = append(out, revbuf[:n]...)
+			}
+		}
+		readSize = readSize + n
+		if n > 5 {
+			break
+		}
+		if readTime > 5 {
+			break
+		}
+		readTime++
+	}
+
+	fmt.Printf("rev: %s\n", out[:readSize])
 	return out, nil
 }
 
 func (s *SmsDev) GetOperator() string {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT+COPS?\r"))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+COPS: \d,\d,"(.*?)",\d`).FindStringSubmatch(string(revbuf))
 	if len(result) == 2 {
 		return result[1]
@@ -119,8 +140,8 @@ func (s *SmsDev) GetServiceCenterNumber() ServiceCenterInfo {
 
 func (s *SmsDev) GetIMEI() string {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT+CGSN\r"))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`(\d{15})\r`).FindStringSubmatch(string(revbuf))
 	if len(result) == 2 {
 		return result[1]
@@ -130,8 +151,8 @@ func (s *SmsDev) GetIMEI() string {
 
 func (s *SmsDev) GetCPIN() string {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT+CPIN?\r"))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+CPIN: (.*?)\r`).FindStringSubmatch(string(revbuf))
 
 	if len(result) == 2 {
@@ -151,8 +172,8 @@ func (s *SmsDev) GetCPIN() string {
 
 func (s *SmsDev) GetCREG() int {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT+CREG?\r"))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+CREG: 0,(\d)\r`).FindStringSubmatch(string(revbuf))
 
 	if len(result) == 2 {
@@ -178,8 +199,8 @@ func (s *SmsDev) GetCREG() int {
 
 func (s *SmsDev) GetCSQ() int {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT+CSQ\r"))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+CSQ: (\d+),\d+\r`).FindStringSubmatch(string(revbuf))
 	if len(result) == 2 {
 		//0 未注册；ME 当前没有搜索要注册业务的新运营商
@@ -204,8 +225,8 @@ func (s *SmsDev) GetCSQ() int {
 
 func (s *SmsDev) GetCCID() string {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte("AT+CCID\r"))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+CCID: (\d+)\r`).FindStringSubmatch(string(revbuf))
 	if len(result) == 2 {
 		return result[1]
@@ -221,8 +242,10 @@ func (s *SmsDev) EnvironmentInit() error {
 	s.ServiceCenter = s.GetServiceCenterNumber()
 	s.CPINStatus = s.GetCPIN()
 	s.ReadMsgAll()
+	s.Lock.Lock()
 	s.Query([]byte("AT+CMGF=0\r\n"))
 	s.Query([]byte("AT+CSCS=\"UCS2\"\r"))
+	s.Lock.Unlock()
 	return nil
 }
 
@@ -245,8 +268,6 @@ type Messages struct {
 }
 
 func (s *SmsDev) SendMsg(phone, msg string) Messages {
-	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	var m Messages
 	m.CreateTime = time.Now()
 	m.To = phone
@@ -275,9 +296,11 @@ func (s *SmsDev) SendMsg(phone, msg string) Messages {
 	for _, at := range enc {
 		patams := strings.Split(at, "\n")
 		if len(patams) > 1 {
+			s.Lock.Lock()
 			revBuf, _ = s.Query([]byte(fmt.Sprintf("%s\n", patams[0])))
 			revBuf, _ = s.Query([]byte(patams[1]))
 			revBuf, _ = s.QueryWithWaitTime([]byte{0x1A}, 500)
+			s.Lock.Unlock()
 			if strings.Contains(string(revBuf), "OK") {
 				sendOkNum++
 			}
@@ -298,12 +321,11 @@ func (s *SmsDev) SendMsg(phone, msg string) Messages {
 
 func (s *SmsDev) ReadMsg(index int) (string, error) {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte(fmt.Sprintf("AT+CMGR=%d\r", index)))
+	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+CMGR: \d*,\d*,\d*\r\n[0-9A-Z]+\r`).FindStringSubmatch(string(revbuf))
 	if len(result) == 1 {
 		msg := result[0]
-		//fmt.Printf("`%s`,\n", msg[:len(msg)-1])
 		return msg, nil
 	}
 	return "", errors.New("暂无信息")
@@ -328,8 +350,8 @@ func (s *SmsDev) ReadMsgAll() {
 }
 func (s *SmsDev) DelMsg(index int) error {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Query([]byte(fmt.Sprintf("AT+CMGR=%d\r", index)))
+	s.Lock.Unlock()
 	if strings.Contains(string(revbuf), "OK") {
 		return nil
 	}
@@ -337,8 +359,8 @@ func (s *SmsDev) DelMsg(index int) error {
 }
 func (s *SmsDev) DelMsgAll() error {
 	s.Lock.Lock()
-	defer s.Lock.Unlock()
 	revbuf, _ := s.Write.Write([]byte("AT+CMGR=1,4\r"))
+	s.Lock.Unlock()
 	if strings.Contains(string(revbuf), "OK") {
 		return nil
 	}
@@ -414,8 +436,12 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 	time.Sleep(3 * time.Second)
 	var dIndex int
 	for {
-		revbuf, _ = s.Query([]byte("AT+CLCC\r\n"))
+		revbuf, _ = s.QueryWithWaitTime([]byte("AT+CLCC\r\n"), 500)
 		checkStr := fmt.Sprintf(",0,0,0,\"%s\"", phone)
+		if !strings.Contains(string(revbuf), "+CLCC:") && len(revbuf) == 14 {
+			fmt.Println("已超时...")
+			break
+		}
 		if strings.Contains(string(revbuf), checkStr) {
 			fmt.Printf("已接听准备播报语音: %s\n", msg)
 			answered = true

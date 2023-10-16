@@ -11,18 +11,15 @@ import (
 	"go.bug.st/serial"
 	"gorm.io/gorm"
 	"net/http"
+	"os/exec"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
 var WEB *gin.Engine
 
-//	type AtDev struct {
-//		SMS  sms.SmsDev
-//		Lock sync.Mutex
-//	}
-//
-// var AT AtDev
 var SMS sms.SmsDev
 var (
 	//go:embed admin
@@ -40,9 +37,29 @@ func init() {
 		fmt.Printf("连接失败!")
 	}
 
+	go func() {
+		pushdata.NoteDatas = make(map[string]NoteData)
+		defer func() {
+			recover()
+			fmt.Printf("准备重启后台发送服务...\n")
+			time.Sleep(60 * time.Second)
+			NoticePushService()
+		}()
+		time.Sleep(10 * time.Second)
+		NoticePushService()
+	}()
+
 }
 
 var StartTime time.Time
+
+type PushData struct {
+	NoteDatas map[string]NoteData
+	Lock      sync.Mutex
+}
+
+var pushdata PushData
+var msgNum int
 
 func Cors() gin.HandlerFunc {
 	return func(context *gin.Context) {
@@ -122,6 +139,7 @@ func WebRun() {
 	WEB.POST("/cgi-bin/FeiSetSetValue", FeiSetValue)
 	WEB.POST("/cgi-bin/MoreSetValue", MoreSetValue)
 	WEB.POST("/cgi-bin/HttpPortSetValue", HttpPortSetValue)
+	WEB.GET("/cgi-bin/Restart", Restart)
 
 	port := GetSetting("httpPort", "8021")
 	WEB.Run(fmt.Sprintf("0.0.0.0:%s", port))
@@ -381,60 +399,21 @@ func GetSysInfo() SysInfo {
 
 func NoticePush(c *gin.Context) {
 	var note NoteData
-	rep := GetSysInfo()
+	var rep SysInfo
 	rep.Reply = "OK"
 	if err := c.ShouldBindJSON(&note); err != nil {
 		c.JSON(400, gin.H{"error": "Bad Request"})
 		return
 	}
-
-	if note.Type == "Call" {
-		go func() {
-			defer func() {
-				err := recover()
-				if err != nil {
-					fmt.Println("拨打电话出错")
-				}
-			}()
-			noAnswerSendSms := GetSetting("noAnswerSendSms", "禁用")
-			if noAnswerSendSms == "启用" {
-				SMS.NoAnswerSendSms = true
-			} else {
-				SMS.NoAnswerSendSms = false
-			}
-			d := SMS.Call(note.To, note.Text)
-			var c db.Call
-			c.Time = d.Time
-			c.Status = d.Status
-			c.To = d.To
-			c.Content = d.Content
-			c.CreateTime = d.CreateTime
-			c.Remark = d.Remark
-			db.DB.Create(c)
-		}()
-	}
-
-	if note.Type == "SMS" {
-		go func() {
-			defer func() {
-				err := recover()
-				if err != nil {
-					fmt.Println("发送短信出错")
-				}
-			}()
-			m := SMS.SendMsg(note.To, note.Text)
-			var msg db.Messages
-			msg.To = m.To
-			msg.Content = m.Content
-			msg.Remark = m.Remark
-			msg.Type = m.Type
-			msg.Status = m.Status
-			msg.CreateTime = m.CreateTime
-			db.DB.Create(msg)
-		}()
-	}
-
+	RegNoticePushData(note)
 	c.JSON(200, rep)
+}
+
+func RegNoticePushData(note NoteData) {
+	msgNum += 1
+	pushdata.Lock.Lock()
+	defer pushdata.Lock.Unlock()
+	pushdata.NoteDatas[fmt.Sprintf("%s_%08d", strings.ToUpper(note.Type), msgNum)] = note
 }
 
 func SystemStatusSnapshot(c *gin.Context) {
@@ -478,7 +457,7 @@ func Sysconfig(c *gin.Context) {
 func SerialSetValue(c *gin.Context) {
 	var s SerialSet
 	var err error
-	rep := GetSysInfo()
+	var rep SysInfo
 	rep.Reply = "OK"
 	if err = c.ShouldBindJSON(&s); err != nil {
 		c.JSON(400, gin.H{"error": "Bad Request"})
@@ -557,8 +536,14 @@ func CallList(c *gin.Context) {
 }
 
 func Restart(c *gin.Context) {
-	rep := GetSysInfo()
+	var rep SysInfo
 	rep.Reply = "OK"
+
+	go func() {
+		time.Sleep(3 * time.Second)
+		cmd := exec.Command("systemctl", "restart", "smscall")
+		cmd.Run()
+	}()
 	c.JSON(200, rep)
 }
 
@@ -571,7 +556,7 @@ type FeiVo struct {
 func FeiSetValue(c *gin.Context) {
 	var s FeiVo
 	var err error
-	rep := GetSysInfo()
+	var rep SysInfo
 	rep.Reply = "OK"
 	if err = c.ShouldBindJSON(&s); err != nil {
 		c.JSON(400, gin.H{"error": "Bad Request"})
@@ -597,7 +582,7 @@ type MoreSet struct {
 func MoreSetValue(c *gin.Context) {
 	var s MoreSet
 	var err error
-	rep := GetSysInfo()
+	var rep SysInfo
 	rep.Reply = "OK"
 	if err = c.ShouldBindJSON(&s); err != nil {
 		c.JSON(400, gin.H{"error": "Bad Request"})
@@ -621,7 +606,7 @@ type HtpPortVo struct {
 func HttpPortSetValue(c *gin.Context) {
 	var s HtpPortVo
 	var err error
-	rep := GetSysInfo()
+	var rep SysInfo
 	rep.Reply = "OK"
 	if err = c.ShouldBindJSON(&s); err != nil {
 		c.JSON(400, gin.H{"error": "Bad Request"})
@@ -678,4 +663,61 @@ func SetSetting(keyName, Value string) error {
 		result = db.DB.Model(&db.Setting{}).Where("name = ? ", keyName).Update("value", Value)
 	}
 	return result.Error
+}
+
+func NoticePushService() {
+	fmt.Printf("电话短信服务已启动\n")
+	for {
+		for k, note := range pushdata.NoteDatas {
+
+			if note.Type == "Call" {
+				noAnswerSendSms := GetSetting("noAnswerSendSms", "禁用")
+				if noAnswerSendSms == "启用" {
+					SMS.NoAnswerSendSms = true
+				} else {
+					SMS.NoAnswerSendSms = false
+				}
+				d := SMS.Call(note.To, note.Text)
+				var c db.Call
+				c.Time = d.Time
+				c.Status = d.Status
+				c.To = d.To
+				c.Content = d.Content
+				c.CreateTime = d.CreateTime
+				c.Remark = d.Remark
+				db.DB.Create(c)
+			}
+
+			if note.Type == "SMS" {
+				m := SMS.SendMsg(note.To, note.Text)
+				var msg db.Messages
+				msg.To = m.To
+				msg.Content = m.Content
+				msg.Remark = m.Remark
+				msg.Type = m.Type
+				msg.Status = m.Status
+				msg.CreateTime = m.CreateTime
+				db.DB.Create(msg)
+			}
+
+			DelNoteData(k)
+
+			time.Sleep(5 * time.Second)
+		}
+
+		time.Sleep(3 * time.Second)
+	}
+}
+
+func DelNoteData(key string) {
+	newMap := make(map[string]NoteData)
+	// 复制原始map到新的map，但不包括要删除的键
+	for k, v := range pushdata.NoteDatas {
+		if k != key {
+			newMap[k] = v
+		}
+	}
+	pushdata.Lock.Lock()
+	defer pushdata.Lock.Unlock()
+	pushdata.NoteDatas = newMap
 }
