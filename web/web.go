@@ -3,12 +3,12 @@ package web
 import (
 	"SMSCall/config"
 	"SMSCall/db"
+	"SMSCall/serial"
 	"SMSCall/sms"
 	"embed"
 	"errors"
 	"fmt"
 	"github.com/gin-gonic/gin"
-	"go.bug.st/serial"
 	"gorm.io/gorm"
 	"net/http"
 	"os/exec"
@@ -25,16 +25,26 @@ var (
 	//go:embed admin
 	embedFs embed.FS
 )
+var SerialPortsList []string
 
 func init() {
+	var err error
 	isFirst := GetValue("isFirst", "1")
 	if isFirst == "1" {
 		SetValue("isFirst", "0")
 	}
 
-	err := Connect()
+	SerialPortsList, err = serial.GetPortsList()
+	if err != nil {
+		fmt.Printf("获取串口列表失败\n")
+	}
+	time.Sleep(1 * time.Second)
+
+	err = Connect()
 	if err != nil {
 		fmt.Printf("连接失败!")
+	} else {
+		go Refresh()
 	}
 
 	go func() {
@@ -45,7 +55,7 @@ func init() {
 			time.Sleep(60 * time.Second)
 			NoticePushService()
 		}()
-		time.Sleep(10 * time.Second)
+		time.Sleep(1 * time.Second)
 		NoticePushService()
 	}()
 
@@ -78,44 +88,45 @@ func Cors() gin.HandlerFunc {
 
 var inRefresh bool
 
-//func Refresh() {
-//	var i int
-//	if inRefresh {
-//		return
-//	}
-//	defer func() {
-//		recover()
-//		fmt.Println("错误退出刷新")
-//		inRefresh = false
-//	}()
-//	inRefresh = true
-//	for {
-//
-//		if i%10 == 9 {
-//			AT.SMS.CSQ = AT.SMS.GetCSQ()
-//		}
-//
-//		if i%60 == 59 {
-//			AT.SMS.ReadMsgAll()
-//			for _, m := range AT.SMS.Messages {
-//				var msg db.Messages
-//				msg.From = m.From
-//				msg.To = m.To
-//				msg.CreateTime = m.Date
-//				msg.Content = m.Contenet
-//				msg.Type = "rev"
-//				msg.Status = "OK"
-//				db.DB.Where(db.Messages{From: m.From, CreateTime: m.Date}).FirstOrCreate(&msg)
-//			}
-//			AT.SMS.DelMsgAll()
-//		}
-//		time.Sleep(1 * time.Second)
-//		if i > 63333 {
-//			i = 0
-//		}
-//		i++
-//	}
-//}
+func Refresh() {
+	var i int
+	if inRefresh {
+		return
+	}
+	defer func() {
+		recover()
+		fmt.Println("错误退出刷新")
+		inRefresh = false
+	}()
+	inRefresh = true
+	for {
+
+		if i%10 == 9 {
+			SMS.CSQ = SMS.GetCSQ()
+		}
+
+		if i%600 == 590 {
+			SMS.ReadMsgAll()
+			for _, m := range SMS.Messages {
+				var msg db.Messages
+				msg.From = m.From
+				msg.To = m.To
+				msg.CreateTime = m.Date
+				msg.Content = m.Contenet
+				msg.Type = "rev"
+				msg.Status = "OK"
+				db.DB.Where(db.Messages{From: m.From, CreateTime: m.Date}).FirstOrCreate(&msg)
+			}
+			SMS.DelMsgAll()
+		}
+		time.Sleep(1 * time.Second)
+		// 10小时后停止后台刷新增加系统稳定性
+		if i > 36000 {
+			break
+		}
+		i++
+	}
+}
 
 func WebRun() {
 	StartTime = time.Now()
@@ -423,11 +434,8 @@ func SystemStatusSnapshot(c *gin.Context) {
 }
 
 func SetSerialPort(c *gin.Context) {
-	ports, err := serial.GetPortsList()
-	if err != nil {
-		fmt.Printf("获取串口列表失败\n")
-	}
-	if len(ports) == 0 {
+
+	if len(SerialPortsList) == 0 {
 		fmt.Printf("没有找到串口\n")
 	}
 	var settings []db.Setting
@@ -437,7 +445,7 @@ func SetSerialPort(c *gin.Context) {
 		r[s.Name] = s.Value
 	}
 	c.JSON(200, gin.H{
-		"data":    ports,
+		"data":    SerialPortsList,
 		"setting": r,
 		"time":    time.Now().Unix(),
 		"msg":     "获取成功",
@@ -705,7 +713,7 @@ func NoticePushService() {
 			time.Sleep(5 * time.Second)
 		}
 
-		time.Sleep(3 * time.Second)
+		time.Sleep(1 * time.Second)
 	}
 }
 

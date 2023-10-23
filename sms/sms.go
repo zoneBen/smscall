@@ -29,7 +29,7 @@ type SmsDev struct {
 	CCID            string
 	CREG            int
 	CPINStatus      string
-	SerialPort      *serial.Port
+	SerialPort      io.ReadWriteCloser
 	Balance         float64
 	ServiceCenter   ServiceCenterInfo
 	Lock            sync.Mutex
@@ -48,12 +48,14 @@ func (s *SmsDev) Error() string {
 
 func (s *SmsDev) Init() error {
 	var err error
-	params := &serial.Config{
+	options := &serial.Config{
 		Name:        s.Conf.Controller,
 		Baud:        s.Conf.BaudRate,
-		ReadTimeout: time.Millisecond * 500,
+		Size:        byte(s.Conf.DataBits),
+		StopBits:    serial.StopBits(s.Conf.StopBits),
+		ReadTimeout: time.Duration(s.Conf.TimeOut) * time.Millisecond,
 	}
-	s.SerialPort, err = serial.OpenPort(params)
+	s.SerialPort, err = serial.OpenPort(options)
 	s.Write = s.SerialPort
 	s.Close = s.SerialPort
 	s.Read = s.SerialPort
@@ -102,6 +104,10 @@ func (s *SmsDev) QueryWithWaitTime(cmd []byte, timeWaite int) ([]byte, error) {
 		if err == nil {
 			if n > 0 {
 				out = append(out, revbuf[:n]...)
+			}
+		} else {
+			if err != io.EOF {
+				break
 			}
 		}
 		readSize = readSize + n
@@ -488,7 +494,7 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 			// 未接听补发短信
 			time.Sleep(5 * time.Second)
 			s.SendMsg(phone, msg)
-			r.Remark = "短信已转发"
+			r.Remark = "未接听,短信已转发"
 		}
 	}
 	time.Sleep(500 * time.Millisecond)
