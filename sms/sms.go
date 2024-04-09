@@ -3,6 +3,7 @@ package sms
 import (
 	"SMSCall/config"
 	"SMSCall/pdu"
+	"bytes"
 	"errors"
 	"fmt"
 	"github.com/tarm/serial"
@@ -120,7 +121,7 @@ func (s *SmsDev) QueryWithWaitTime(cmd []byte, timeWaite int) ([]byte, error) {
 		readTime++
 	}
 
-	fmt.Printf("rev: %s\n", out[:readSize])
+	fmt.Printf("rev: %02X\n", out[:readSize])
 	return out, nil
 }
 
@@ -307,7 +308,7 @@ func (s *SmsDev) SendMsg(phone, msg string) Messages {
 			revBuf, _ = s.Query([]byte(patams[1]))
 			revBuf, _ = s.QueryWithWaitTime([]byte{0x1A}, 500)
 			s.Lock.Unlock()
-			if strings.Contains(string(revBuf), "OK") {
+			if bytes.Contains(revBuf, []byte("OK")) {
 				sendOkNum++
 			}
 		}

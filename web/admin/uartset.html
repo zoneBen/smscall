@@ -107,6 +107,22 @@
 			}
 
 			function Display_Init() {
+				Ports = [
+						{name:"RS485-1",path:"/dev/ttyU1"},
+						{name:"RS485-2",path:"/dev/ttyU2"},
+						{name:"RS485-3",path:"/dev/ttyW1"},
+						{name:"RS485-4",path:"/dev/ttyW2"},
+						{name:"RS485-5",path:"/dev/ttyU3"},
+						{name:"RS485-6",path:"/dev/ttyU0"},
+						{name:"RS485-7",path:"/dev/ttyW3"},
+						{name:"RS485-8",path:"/dev/ttyW0"},
+						
+						{name:"RS232-1",path:"/dev/ttyS1"},
+						{name:"RS232-2",path:"/dev/ttyS3"},
+						{name:"RS232-3",path:"/dev/ttyS2"},
+						{name:"RS232-4",path:"/dev/ttyS4"},
+					];
+					
 				$.ajax({
 					url: "/cgi-bin/getSerialPort",
 					type: "get",
@@ -115,20 +131,10 @@
 					dataType: "json",
 					success: function(e) {
 						console.log(e);
-						var serials = [];
-						if (e.data != undefined) {
-							e.data.forEach((element) => {
-								serials.push({
-									value: element,
-									text: element
-								})
-							});
-						}
-
 						$("#t1").combobox({
-							data: serials,
-							valueField: 'value',
-							textField: 'text'
+							data: Ports,
+							valueField: 'path',
+							textField: 'name'
 						});
 
 						$("#t2").combobox({

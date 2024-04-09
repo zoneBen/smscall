@@ -3,7 +3,6 @@ package web
 import (
 	"SMSCall/config"
 	"SMSCall/db"
-	"SMSCall/serial"
 	"SMSCall/sms"
 	"embed"
 	"errors"
@@ -25,7 +24,6 @@ var (
 	//go:embed admin
 	embedFs embed.FS
 )
-var SerialPortsList []string
 
 func init() {
 	var err error
@@ -34,7 +32,6 @@ func init() {
 		SetValue("isFirst", "0")
 	}
 
-	SerialPortsList, err = serial.GetPortsList()
 	if err != nil {
 		fmt.Printf("获取串口列表失败\n")
 	}
@@ -434,10 +431,6 @@ func SystemStatusSnapshot(c *gin.Context) {
 }
 
 func SetSerialPort(c *gin.Context) {
-
-	if len(SerialPortsList) == 0 {
-		fmt.Printf("没有找到串口\n")
-	}
 	var settings []db.Setting
 	db.DB.Find(&settings)
 	r := make(map[string]string)
@@ -445,7 +438,6 @@ func SetSerialPort(c *gin.Context) {
 		r[s.Name] = s.Value
 	}
 	c.JSON(200, gin.H{
-		"data":    SerialPortsList,
 		"setting": r,
 		"time":    time.Now().Unix(),
 		"msg":     "获取成功",
