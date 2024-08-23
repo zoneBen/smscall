@@ -87,42 +87,41 @@ func (s *SmsDev) Query(cmd []byte) ([]byte, error) {
 }
 func (s *SmsDev) QueryWithWaitTime(cmd []byte, timeWaite int) ([]byte, error) {
 	fmt.Printf("send: %s\n", cmd)
-	revbuf := make([]byte, 4096)
+	var buf bytes.Buffer
 	var out []byte
-	write, err := s.Write.Write(cmd)
-	fmt.Printf("send ok %d\n", write)
+	_, err := s.Write.Write(cmd)
 	if err != nil {
 		fmt.Printf("写入数据失败 %s \n", cmd)
 		return out, err
 	}
 	var readTime int
-	var readSize int
 	for {
-		time.Sleep(time.Duration(timeWaite) * time.Millisecond)
-		fmt.Printf("read-->\n")
-		n, err := s.Read.Read(revbuf)
-		fmt.Printf("read ok %d \n", n)
-		if err == nil {
+		revbuf := make([]byte, 1024)
+		n, err2 := s.Read.Read(revbuf)
+		if err2 == nil {
 			if n > 0 {
-				out = append(out, revbuf[:n]...)
+				buf.Write(revbuf[:n])
+				if revbuf[n] == 0x0A || revbuf[n] == 0x0D {
+					if strings.Contains(buf.String(), "OK") || strings.Contains(buf.String(), "ERROR") {
+						break
+					}
+				}
 			}
 		} else {
-			if err != io.EOF {
+			if errors.Is(err2, io.EOF) {
 				break
 			}
-		}
-		readSize = readSize + n
-		if n > 5 {
-			break
 		}
 		if readTime > 5 {
 			break
 		}
 		readTime++
+		time.Sleep(100 * time.Millisecond)
 	}
 
-	fmt.Printf("rev: %02X\n", out[:readSize])
-	return out, nil
+	fmt.Printf("rev: %s\n", buf.Bytes())
+	fmt.Printf("rev: %02X\n", buf.Bytes())
+	return buf.Bytes(), nil
 }
 
 func (s *SmsDev) GetOperator() string {
@@ -243,16 +242,25 @@ func (s *SmsDev) GetCCID() string {
 
 func (s *SmsDev) EnvironmentInit() error {
 	s.IMEI = s.GetIMEI()
+	time.Sleep(1 * time.Second)
 	s.CREG = s.GetCREG()
+	time.Sleep(1 * time.Second)
 	s.CSQ = s.GetCSQ()
+	time.Sleep(1 * time.Second)
 	s.CCID = s.GetCCID()
+	time.Sleep(1 * time.Second)
 	s.ServiceCenter = s.GetServiceCenterNumber()
+	time.Sleep(1 * time.Second)
 	s.CPINStatus = s.GetCPIN()
+	time.Sleep(1 * time.Second)
 	s.ReadMsgAll()
+	time.Sleep(1 * time.Second)
 	s.Lock.Lock()
 	s.Query([]byte("AT+CMGF=0\r\n"))
 	s.Query([]byte("AT+CSCS=\"UCS2\"\r"))
+	s.Query([]byte("AT+CSCA?"))
 	s.Lock.Unlock()
+	time.Sleep(1 * time.Second)
 	return nil
 }
 
