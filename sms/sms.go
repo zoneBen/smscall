@@ -90,18 +90,19 @@ func (s *SmsDev) QueryWithWaitTime(cmd []byte, timeWaite int) ([]byte, error) {
 	var buf bytes.Buffer
 	var out []byte
 	_, err := s.Write.Write(cmd)
+	time.Sleep(time.Duration(timeWaite) * time.Millisecond)
 	if err != nil {
 		fmt.Printf("写入数据失败 %s \n", cmd)
 		return out, err
 	}
 	var readTime int
 	for {
-		revbuf := make([]byte, 1024)
-		n, err2 := s.Read.Read(revbuf)
+		revBuf := make([]byte, 1024)
+		n, err2 := s.Read.Read(revBuf)
 		if err2 == nil {
 			if n > 0 {
-				buf.Write(revbuf[:n])
-				if revbuf[n] == 0x0A || revbuf[n] == 0x0D {
+				buf.Write(revBuf[:n])
+				if revBuf[n] == 0x0A || revBuf[n] == 0x0D {
 					if strings.Contains(buf.String(), "OK") || strings.Contains(buf.String(), "ERROR") {
 						break
 					}
@@ -283,6 +284,10 @@ type Messages struct {
 }
 
 func (s *SmsDev) SendMsg(phone, msg string) Messages {
+	s.Lock.Lock()
+	defer func() {
+		s.Lock.Unlock()
+	}()
 	var m Messages
 	m.CreateTime = time.Now()
 	m.To = phone
@@ -311,11 +316,9 @@ func (s *SmsDev) SendMsg(phone, msg string) Messages {
 	for _, at := range enc {
 		patams := strings.Split(at, "\n")
 		if len(patams) > 1 {
-			s.Lock.Lock()
 			revBuf, _ = s.Query([]byte(fmt.Sprintf("%s\n", patams[0])))
 			revBuf, _ = s.Query([]byte(patams[1]))
 			revBuf, _ = s.QueryWithWaitTime([]byte{0x1A}, 500)
-			s.Lock.Unlock()
 			if bytes.Contains(revBuf, []byte("OK")) {
 				sendOkNum++
 			}
@@ -323,6 +326,7 @@ func (s *SmsDev) SendMsg(phone, msg string) Messages {
 		time.Sleep(1 * time.Second)
 	}
 
+	fmt.Printf("发送成功%d总数量%d\n", sendOkNum, len(enc))
 	if sendOkNum != len(enc) {
 		m.Status = "ERROR"
 		m.Remark = "发送失败"
@@ -336,7 +340,7 @@ func (s *SmsDev) SendMsg(phone, msg string) Messages {
 
 func (s *SmsDev) ReadMsg(index int) (string, error) {
 	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte(fmt.Sprintf("AT+CMGR=%d\r", index)))
+	revbuf, _ := s.QueryWithWaitTime([]byte(fmt.Sprintf("AT+CMGR=%d\r", index)), 500)
 	s.Lock.Unlock()
 	result := regexp.MustCompile(`\+CMGR: \d*,\d*,\d*\r\n[0-9A-Z]+\r`).FindStringSubmatch(string(revbuf))
 	if len(result) == 1 {
@@ -372,6 +376,7 @@ func (s *SmsDev) DelMsg(index int) error {
 	}
 	return errors.New("删除失败")
 }
+
 func (s *SmsDev) DelMsgAll() error {
 	s.Lock.Lock()
 	revbuf, _ := s.Write.Write([]byte("AT+CMGR=1,4\r"))
@@ -452,11 +457,13 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 	var dIndex int
 	for {
 		revbuf, _ = s.QueryWithWaitTime([]byte("AT+CLCC\r\n"), 500)
-		checkStr := fmt.Sprintf(",0,0,0,\"%s\"", phone)
-		if !strings.Contains(string(revbuf), "+CLCC:") && len(revbuf) == 14 {
-			fmt.Println("已超时...")
+		if len(string(revbuf)) < 11 {
+			fmt.Println("未知响应退出等待...")
 			break
 		}
+
+		checkStr := fmt.Sprintf(",0,0,0,\"%s\"", phone)
+
 		if strings.Contains(string(revbuf), checkStr) {
 			fmt.Printf("已接听准备播报语音: %s\n", msg)
 			answered = true
@@ -464,7 +471,18 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 		} else {
 			fmt.Println("等待接听....")
 		}
-		time.Sleep(1 * time.Second)
+
+		if !strings.Contains(string(revbuf), "+CLCC:") && len(revbuf) == 14 {
+			fmt.Println("已超时...")
+			break
+		}
+
+		hupCheckStr := fmt.Sprintf(",3,0,0,\"%s\"", phone)
+		if strings.Contains(string(revbuf), hupCheckStr) {
+			fmt.Printf("已连接等待接听: %s\n", msg)
+		}
+
+		time.Sleep(2 * time.Second)
 		dIndex++
 		if dIndex > 30 {
 			break

@@ -124,7 +124,9 @@ func Refresh() {
 		i++
 	}
 }
-
+func JumpWeb(c *gin.Context) {
+	c.Redirect(http.StatusFound, "/admin")
+}
 func WebRun() {
 	StartTime = time.Now()
 
@@ -135,7 +137,7 @@ func WebRun() {
 		staticServer := http.FileServer(http.FS(embedFs))
 		staticServer.ServeHTTP(c.Writer, c.Request)
 	})
-
+	WEB.GET("/", JumpWeb)
 	WEB.POST("/cgi-bin/NoticePush", NoticePush)
 	WEB.Any("/cgi-bin/SystemStatusSnapshot", SystemStatusSnapshot)
 	WEB.GET("/cgi-bin/getSerialPort", SetSerialPort)
