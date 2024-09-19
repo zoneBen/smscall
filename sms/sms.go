@@ -453,9 +453,10 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 	var answered bool
 	revbuf, _ := s.Query([]byte(fmt.Sprintf("ATD%s;\r\n", phone)))
 	fmt.Printf("拨号成功: %s\n", phone)
-	time.Sleep(3 * time.Second)
+	time.Sleep(4 * time.Second)
 	var dIndex int
 	for {
+
 		revbuf, _ = s.QueryWithWaitTime([]byte("AT+CLCC\r\n"), 500)
 		if len(string(revbuf)) < 11 {
 			fmt.Println("未知响应退出等待...")
@@ -482,7 +483,7 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 			fmt.Printf("已连接等待接听: %s\n", msg)
 		}
 
-		time.Sleep(2 * time.Second)
+		time.Sleep(1000 * time.Millisecond)
 		dIndex++
 		if dIndex > 30 {
 			break
