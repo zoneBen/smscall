@@ -52,7 +52,7 @@
 			.content {
 				flex: 0.70;
 				color: #1296db;
-				height: 200px;
+				height: 260px;
 				display: flex;
 			}
 
@@ -87,6 +87,7 @@
 					"feiBalanceNote": $("#t3").textbox("getValue"),
 					"feiNotePhone": $("#t4").textbox("getValue"),
 					"noAnswerSendSms": $("#t5").textbox("getValue"),
+					"phoneTryNum": $("#t6").textbox("getValue"),
 				}
 				
 				$.ajax({
@@ -169,6 +170,11 @@
 							$("#t5").textbox("setValue", e.noAnswerSendSms);
 						}
 
+						if (e.phoneTryNum == undefined) {
+							$("#t6").textbox("setValue", "1");
+						} else {
+							$("#t6").textbox("setValue", e.phoneTryNum);
+						}
 					}
 				});
 			}
@@ -213,6 +219,12 @@
 						<div style="margin-right:7px; float: left; line-height: 24px;">电话失败转短信 ：</div>
 						<input id="t5" style="width:180px;height: 24px;" class="easyui-textbox"
 							data-options="required:true,novalidate:true">
+					</div>
+
+					<div style="margin:8px 10px 10px 13px;">
+						<div style="margin-right:20px; float: left; line-height: 24px;">电话尝试次数 ：</div>
+						<input id="t6" style="width:180px;height: 24px;" class="easyui-textbox"
+							   data-options="required:true,novalidate:true">
 					</div>
 
 				</div>

@@ -470,6 +470,7 @@ func SerialSetValue(c *gin.Context) {
 	err = SetSetting("SerialDataBits", s.SerialDataBits)
 	err = SetSetting("SerialStopBits", s.SerialStopBits)
 	err = SetSetting("SerialParity", s.SerialParity)
+
 	if err != nil {
 		rep.Reply = "ERROR"
 	}
@@ -579,6 +580,7 @@ type MoreSet struct {
 	FeiBalanceNote    string `json:"feiBalanceNote"`
 	FeiNotePhone      string `json:"feiNotePhone"`
 	NoAnswerSendSms   string `json:"noAnswerSendSms"`
+	PhoneTryNum       string `json:"phoneTryNum"`
 }
 
 func MoreSetValue(c *gin.Context) {
@@ -595,6 +597,7 @@ func MoreSetValue(c *gin.Context) {
 	err = SetSetting("feiBalanceNote", s.FeiBalanceNote)
 	err = SetSetting("feiNotePhone", s.FeiNotePhone)
 	err = SetSetting("noAnswerSendSms", s.NoAnswerSendSms)
+	err = SetSetting("phoneTryNum", s.PhoneTryNum)
 	if err != nil {
 		rep.Reply = "ERROR"
 	}
@@ -679,17 +682,29 @@ func NoticePushService() {
 				} else {
 					SMS.NoAnswerSendSms = false
 				}
-				d := SMS.Call(note.To, note.Text)
+				tmp := GetSetting("phoneTryNum", "1")
+				phoneTryNum, err := strconv.ParseInt(tmp, 10, 64)
+				if err != nil {
+					phoneTryNum = 1
+				}
+				var tryNum int64
 				var c db.Call
-				c.Time = d.Time
-				c.Status = d.Status
-				c.To = d.To
-				c.Content = d.Content
-				c.CreateTime = d.CreateTime
-				c.Remark = d.Remark
-				db.DB.Create(c)
+				for tryNum < phoneTryNum {
+					d := SMS.Call(note.To, note.Text)
+					c.Time = d.Time
+					c.Status = d.Status
+					c.To = d.To
+					c.Content = d.Content
+					c.CreateTime = d.CreateTime
+					c.Remark = d.Remark
+					db.DB.Create(c)
+					if c.Status == "OK" {
+						break
+					}
+					tryNum++
+					time.Sleep(3 * time.Second)
+				}
 			}
-
 			if note.Type == "SMS" {
 				m := SMS.SendMsg(note.To, note.Text)
 				var msg db.Messages
