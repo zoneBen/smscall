@@ -718,7 +718,6 @@ func NoticePushService() {
 			}
 
 			DelNoteData(k)
-
 			time.Sleep(5 * time.Second)
 		}
 
@@ -727,14 +726,7 @@ func NoticePushService() {
 }
 
 func DelNoteData(key string) {
-	newMap := make(map[string]NoteData)
-	// 复制原始map到新的map，但不包括要删除的键
-	for k, v := range pushdata.NoteDatas {
-		if k != key {
-			newMap[k] = v
-		}
-	}
+	delete(pushdata.NoteDatas, key)
 	pushdata.Lock.Lock()
 	defer pushdata.Lock.Unlock()
-	pushdata.NoteDatas = newMap
 }
