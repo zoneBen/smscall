@@ -682,7 +682,7 @@ func NoticePushService() {
 				} else {
 					SMS.NoAnswerSendSms = false
 				}
-				tmp := GetSetting("phoneTryNum", "1")
+				tmp := GetSetting("phoneTryNum", "2")
 				phoneTryNum, err := strconv.ParseInt(tmp, 10, 64)
 				if err != nil {
 					phoneTryNum = 1
