@@ -254,7 +254,7 @@ func (s *SmsDev) EnvironmentInit() error {
 	time.Sleep(1 * time.Second)
 	s.CPINStatus = s.GetCPIN()
 	time.Sleep(1 * time.Second)
-	s.ReadMsgAll()
+	//s.ReadMsgAll()
 	time.Sleep(1 * time.Second)
 	s.Lock.Lock()
 	s.Query([]byte("AT+CMGF=0\r\n"))
