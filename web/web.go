@@ -66,7 +66,7 @@ type PushData struct {
 }
 
 var pushdata PushData
-var msgNum int
+var msgNum = 100
 
 func Cors() gin.HandlerFunc {
 	return func(context *gin.Context) {
@@ -98,11 +98,11 @@ func Refresh() {
 	inRefresh = true
 	for {
 
-		if i%10 == 9 {
+		if i%60 == 59 {
 			SMS.CSQ = SMS.GetCSQ()
 		}
 
-		if i%600 == 590 {
+		if i%1200 == 1199 {
 			SMS.ReadMsgAll()
 			for _, m := range SMS.Messages {
 				var msg db.Messages
@@ -670,57 +670,82 @@ func SetSetting(keyName, Value string) error {
 	return result.Error
 }
 
+type sortSms []map[string]NoteData
+
 func NoticePushService() {
 	fmt.Printf("电话短信服务已启动\n")
 	for {
-		for k, note := range pushdata.NoteDatas {
-
-			if note.Type == "Call" {
-				noAnswerSendSms := GetSetting("noAnswerSendSms", "禁用")
-				if noAnswerSendSms == "启用" {
-					SMS.NoAnswerSendSms = true
+		// 获取排序 msgId 最小的先发
+		var minNum int64
+		var minType string
+		for k, _ := range pushdata.NoteDatas {
+			a := strings.Split(k, "_")
+			minType = a[0]
+			no, err := strconv.ParseInt(a[1], 10, 64)
+			if err == nil {
+				if minNum == 0 {
+					minNum = no
 				} else {
-					SMS.NoAnswerSendSms = false
-				}
-				tmp := GetSetting("phoneTryNum", "2")
-				phoneTryNum, err := strconv.ParseInt(tmp, 10, 64)
-				if err != nil {
-					phoneTryNum = 1
-				}
-				var tryNum int64
-				var c db.Call
-				for tryNum < phoneTryNum {
-					d := SMS.Call(note.To, note.Text)
-					c.Time = d.Time
-					c.Status = d.Status
-					c.To = d.To
-					c.Content = d.Content
-					c.CreateTime = d.CreateTime
-					c.Remark = d.Remark
-					db.DB.Create(c)
-					if c.Status == "OK" {
-						break
+					if no < minNum {
+						minNum = no
 					}
-					tryNum++
-					time.Sleep(3 * time.Second)
 				}
+			} else {
+				fmt.Printf("错误的key舍弃\n")
+				DelNoteData(k)
 			}
-			if note.Type == "SMS" {
-				m := SMS.SendMsg(note.To, note.Text)
-				var msg db.Messages
-				msg.To = m.To
-				msg.Content = m.Content
-				msg.Remark = m.Remark
-				msg.Type = m.Type
-				msg.Status = m.Status
-				msg.CreateTime = m.CreateTime
-				db.DB.Create(msg)
-			}
-
-			DelNoteData(k)
-			time.Sleep(5 * time.Second)
 		}
-
+		// 拼接key获取数据准备发送
+		if minNum > 0 {
+			msgKey := fmt.Sprintf("%s_%08d", strings.ToUpper(minType), minNum)
+			if note, ok := pushdata.NoteDatas[msgKey]; ok {
+				if note.Type == "Call" {
+					noAnswerSendSms := GetSetting("noAnswerSendSms", "禁用")
+					if noAnswerSendSms == "启用" {
+						SMS.NoAnswerSendSms = true
+					} else {
+						SMS.NoAnswerSendSms = false
+					}
+					tmp := GetSetting("phoneTryNum", "2")
+					phoneTryNum, err := strconv.ParseInt(tmp, 10, 64)
+					if err != nil {
+						phoneTryNum = 1
+					}
+					var tryNum int64
+					var c db.Call
+					for tryNum < phoneTryNum {
+						d := SMS.Call(note.To, note.Text)
+						c.Time = d.Time
+						c.Status = d.Status
+						c.To = d.To
+						c.Content = d.Content
+						c.CreateTime = d.CreateTime
+						c.Remark = d.Remark
+						db.DB.Create(c)
+						if c.Status == "OK" {
+							break
+						}
+						tryNum++
+						time.Sleep(3 * time.Second)
+					}
+				}
+				if note.Type == "SMS" {
+					m := SMS.SendMsg(note.To, note.Text)
+					var msg db.Messages
+					msg.To = m.To
+					msg.Content = m.Content
+					msg.Remark = m.Remark
+					msg.Type = m.Type
+					msg.Status = m.Status
+					msg.CreateTime = m.CreateTime
+					db.DB.Create(msg)
+				}
+				DelNoteData(msgKey)
+				time.Sleep(3 * time.Second)
+			} else {
+				fmt.Printf("msgKey 不存在 %s \n", msgKey)
+			}
+		}
 		time.Sleep(1 * time.Second)
 	}
 }
