@@ -82,10 +82,10 @@
 		<script language="JavaScript">
 			function save() {
 				var sData = {
-					"feiUpateCycleTime": $("#t1").textbox("getValue"),
-					"feiBalanceLow": $("#t2").textbox("getValue"),
-					"feiBalanceNote": $("#t3").textbox("getValue"),
-					"feiNotePhone": $("#t4").textbox("getValue"),
+					// "feiUpateCycleTime": $("#t1").textbox("getValue"),
+					// "feiBalanceLow": $("#t2").textbox("getValue"),
+					// "feiBalanceNote": $("#t3").textbox("getValue"),
+					// "feiNotePhone": $("#t4").textbox("getValue"),
 					"noAnswerSendSms": $("#t5").textbox("getValue"),
 					"phoneTryNum": $("#t6").textbox("getValue"),
 				}
@@ -140,29 +140,29 @@
 						});
 						
 						
-						if (e.feiUpateCycleTime == undefined) {
-							$("#t1").numberbox("setValue", "");
-						} else {
-							$("#t1").numberbox("setValue", e.feiUpateCycleTime);
-						}
-
-						if (e.feiBalanceLow == undefined) {
-							$("#t2").textbox("setValue", "");
-						} else {
-							$("#t2").textbox("setValue", e.feiBalanceLow);
-						}
-
-						if (e.feiBalanceNote == undefined) {
-							$("#t3").textbox("setValue", "");
-						} else {
-							$("#t3").textbox("setValue", e.feiBalanceNote);
-						}
-						
-						if (e.feiNotePhone == undefined) {
-							$("#t4").textbox("setValue", "");
-						} else {
-							$("#t4").textbox("setValue", e.feiNotePhone);
-						}
+						// if (e.feiUpateCycleTime == undefined) {
+						// 	$("#t1").numberbox("setValue", "");
+						// } else {
+						// 	$("#t1").numberbox("setValue", e.feiUpateCycleTime);
+						// }
+						//
+						// if (e.feiBalanceLow == undefined) {
+						// 	$("#t2").textbox("setValue", "");
+						// } else {
+						// 	$("#t2").textbox("setValue", e.feiBalanceLow);
+						// }
+						//
+						// if (e.feiBalanceNote == undefined) {
+						// 	$("#t3").textbox("setValue", "");
+						// } else {
+						// 	$("#t3").textbox("setValue", e.feiBalanceNote);
+						// }
+						//
+						// if (e.feiNotePhone == undefined) {
+						// 	$("#t4").textbox("setValue", "");
+						// } else {
+						// 	$("#t4").textbox("setValue", e.feiNotePhone);
+						// }
 						
 						if (e.noAnswerSendSms == undefined) {
 							$("#t5").textbox("setValue", "");
