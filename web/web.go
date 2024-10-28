@@ -103,18 +103,18 @@ func Refresh() {
 		}
 
 		if i%1200 == 1199 {
-			SMS.ReadMsgAll()
-			for _, m := range SMS.Messages {
-				var msg db.Messages
-				msg.From = m.From
-				msg.To = m.To
-				msg.CreateTime = m.Date
-				msg.Content = m.Contenet
-				msg.Type = "rev"
-				msg.Status = "OK"
-				db.DB.Where(db.Messages{From: m.From, CreateTime: m.Date}).FirstOrCreate(&msg)
-			}
-			SMS.DelMsgAll()
+			//SMS.ReadMsgAll()
+			//for _, m := range SMS.Messages {
+			//	var msg db.Messages
+			//	msg.From = m.From
+			//	msg.To = m.To
+			//	msg.CreateTime = m.Date
+			//	msg.Content = m.Contenet
+			//	msg.Type = "rev"
+			//	msg.Status = "OK"
+			//	db.DB.Where(db.Messages{From: m.From, CreateTime: m.Date}).FirstOrCreate(&msg)
+			//}
+			//SMS.DelMsgAll()
 		}
 		time.Sleep(1 * time.Second)
 		// 10小时后停止后台刷新增加系统稳定性

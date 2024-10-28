@@ -485,7 +485,7 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 
 		time.Sleep(1000 * time.Millisecond)
 		dIndex++
-		if dIndex > 30 {
+		if dIndex > 15 {
 			break
 		}
 	}
