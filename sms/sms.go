@@ -444,13 +444,18 @@ type CallInfo struct {
 	Remark     string
 }
 
-func (s *SmsDev) Call(phone, msg string) CallInfo {
+func (s *SmsDev) Call(phone, msg string, isLast bool) CallInfo {
 	s.Lock.Lock()
 	var r CallInfo
 	r.To = phone
 	r.Content = msg
 	r.CreateTime = time.Now()
 	var answered bool
+	_, err := s.QueryWithWaitTime([]byte("AT+CHUP\r"), 500)
+	if err != nil {
+		return CallInfo{}
+	}
+	time.Sleep(1 * time.Second)
 	revbuf, _ := s.Query([]byte(fmt.Sprintf("ATD%s;\r\n", phone)))
 	fmt.Printf("拨号成功: %s\n", phone)
 	time.Sleep(2 * time.Second)
@@ -485,7 +490,7 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 
 		time.Sleep(1000 * time.Millisecond)
 		dIndex++
-		if dIndex > 15 {
+		if dIndex > 10 {
 			break
 		}
 	}
@@ -518,7 +523,7 @@ func (s *SmsDev) Call(phone, msg string) CallInfo {
 	s.Lock.Unlock()
 	fmt.Println("已挂断")
 	if !answered {
-		if s.NoAnswerSendSms {
+		if s.NoAnswerSendSms && isLast {
 			// 未接听补发短信
 			time.Sleep(5 * time.Second)
 			s.SendMsg(phone, msg)

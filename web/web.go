@@ -709,19 +709,21 @@ func NoticePushService() {
 					tmp := GetSetting("phoneTryNum", "2")
 					phoneTryNum, err := strconv.ParseInt(tmp, 10, 64)
 					if err != nil {
-						phoneTryNum = 1
+						phoneTryNum = 2
 					}
 					var tryNum int64
 					var c db.Call
 					for tryNum < phoneTryNum {
-						d := SMS.Call(note.To, note.Text)
-						c.Time = d.Time
-						c.Status = d.Status
-						c.To = d.To
-						c.Content = d.Content
-						c.CreateTime = d.CreateTime
-						c.Remark = d.Remark
-						db.DB.Create(c)
+						d := SMS.Call(note.To, note.Text, tryNum+1 == phoneTryNum)
+						if d.Content != "" {
+							c.Time = d.Time
+							c.Status = d.Status
+							c.To = d.To
+							c.Content = d.Content
+							c.CreateTime = d.CreateTime
+							c.Remark = d.Remark
+							db.DB.Create(c)
+						}
 						if c.Status == "OK" {
 							break
 						}
