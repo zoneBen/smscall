@@ -1,15 +1,18 @@
+// sms/sms.go
 package sms
 
 import (
 	"SMSCall/config"
 	"SMSCall/pdu"
+	"SMSCall/transport"
+	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
-	"github.com/tarm/serial"
 	"github.com/wxnacy/wgo/arrays"
 	"golang.org/x/text/encoding/simplifiedchinese"
-	"io"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,261 +21,46 @@ import (
 	"unicode"
 )
 
-type SmsDev struct {
-	Read            io.Reader
-	Write           io.Writer
-	Close           io.Closer
-	Conf            config.SerialConf
-	Connected       bool
-	message         string
-	IMEI            string
-	CSQ             int
-	CCID            string
-	CREG            int
-	CPINStatus      string
-	SerialPort      io.ReadWriteCloser
-	Balance         float64
-	ServiceCenter   ServiceCenterInfo
-	Lock            sync.Mutex
-	NoAnswerSendSms bool
-	Messages        []Message
+var (
+	ErrTimeout       = errors.New("command timeout")
+	ErrNoResponse    = errors.New("no response received")
+	ErrSendFailed    = errors.New("message send failed")
+	ErrReadFailed    = errors.New("failed to read message")
+	ErrDeviceNotInit = errors.New("device not Initialized")
+)
+
+// Interface for testing
+type Modem interface {
+	Init() error
+	Check() error
+	GetIMEI() (string, error)
+	GetCPIN() (string, error)
+	GetCREG() (int, error)
+	GetCSQ() (int, error)
+	GetCCID() (string, error)
+	GetServiceCenterNumber() (ServiceCenterInfo, error)
+	SendMsg(phone, msg string) (Messages, error)
+	Call(phone, msg string, isLast bool) (CallInfo, error)
+	ReadMsgAll() []Message
+	DelMsg(index int) error
+	Close() error
 }
 
+// ServiceCenterInfo represents SMS center info
 type ServiceCenterInfo struct {
 	Name  string
 	Phone string
 }
 
-func (s *SmsDev) Error() string {
-	return s.message
+// Message represents a received SMS
+type Message struct {
+	Date     time.Time
+	From     string
+	To       string
+	Contenet string // Note: typo in "Content" kept for backward compatibility
 }
 
-func (s *SmsDev) Init() error {
-	var err error
-	options := &serial.Config{
-		Name:        s.Conf.Controller,
-		Baud:        s.Conf.BaudRate,
-		Size:        byte(s.Conf.DataBits),
-		StopBits:    serial.StopBits(s.Conf.StopBits),
-		ReadTimeout: time.Duration(s.Conf.TimeOut) * time.Millisecond,
-	}
-	s.SerialPort, err = serial.OpenPort(options)
-	s.Write = s.SerialPort
-	s.Close = s.SerialPort
-	s.Read = s.SerialPort
-	s.Connected = true
-	if err == nil {
-		err = s.Check()
-		if err == nil {
-			s.EnvironmentInit()
-		} else {
-			fmt.Println("通讯异常 Init")
-		}
-	}
-	return err
-}
-
-func (s *SmsDev) Check() error {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT\r"))
-	s.Lock.Unlock()
-	if strings.Contains(string(revbuf), "OK") {
-		return nil
-	}
-	return errors.New("通讯异常 Check")
-}
-
-func (s *SmsDev) Query(cmd []byte) ([]byte, error) {
-	return s.QueryWithWaitTime(cmd, 50)
-}
-func (s *SmsDev) QueryWithWaitTime(cmd []byte, timeWaite int) ([]byte, error) {
-	fmt.Printf("send: %s\n", cmd)
-	var buf bytes.Buffer
-	var out []byte
-	_, err := s.Write.Write(cmd)
-	time.Sleep(time.Duration(timeWaite) * time.Millisecond)
-	if err != nil {
-		fmt.Printf("写入数据失败 %s \n", cmd)
-		return out, err
-	}
-	var readTime int
-	for {
-		revBuf := make([]byte, 1024)
-		n, err2 := s.Read.Read(revBuf)
-		if err2 == nil {
-			if n > 0 {
-				buf.Write(revBuf[:n])
-				if revBuf[n] == 0x0A || revBuf[n] == 0x0D {
-					if strings.Contains(buf.String(), "OK") || strings.Contains(buf.String(), "ERROR") {
-						break
-					}
-				}
-			}
-		} else {
-			if errors.Is(err2, io.EOF) {
-				break
-			}
-		}
-		if readTime > 5 {
-			break
-		}
-		readTime++
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	fmt.Printf("rev: %s\n", buf.Bytes())
-	fmt.Printf("rev: %02X\n", buf.Bytes())
-	return buf.Bytes(), nil
-}
-
-func (s *SmsDev) GetOperator() string {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT+COPS?\r"))
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`\+COPS: \d,\d,"(.*?)",\d`).FindStringSubmatch(string(revbuf))
-	if len(result) == 2 {
-		return result[1]
-	}
-	return ""
-}
-
-func (s *SmsDev) GetServiceCenterNumber() ServiceCenterInfo {
-	var ser ServiceCenterInfo
-	if strings.Contains(s.GetOperator(), "CHN-UNICOM") {
-		ser.Name = "中国联通"
-		ser.Phone = "10010"
-	}
-	return ser
-}
-
-func (s *SmsDev) GetIMEI() string {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT+CGSN\r"))
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`(\d{15})\r`).FindStringSubmatch(string(revbuf))
-	if len(result) == 2 {
-		return result[1]
-	}
-	return ""
-}
-
-func (s *SmsDev) GetCPIN() string {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT+CPIN?\r"))
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`\+CPIN: (.*?)\r`).FindStringSubmatch(string(revbuf))
-
-	if len(result) == 2 {
-
-		//READY ME不再需要提供密码
-		//SIM PIN ME等待提供SIM卡的PIN码
-		//SIM PUK ME等待提供SIM卡的PUK码
-		//SIM PIN2 ME等待提供SIM卡的PIN2码
-		//SIM PUK2 ME等待提供SIM卡的PUK2码
-		//SIM REMOVED SIM卡未检出
-
-		return result[1]
-	}
-
-	return ""
-}
-
-func (s *SmsDev) GetCREG() int {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT+CREG?\r"))
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`\+CREG: 0,(\d)\r`).FindStringSubmatch(string(revbuf))
-
-	if len(result) == 2 {
-		//0 未注册；ME 当前没有搜索要注册业务的新运营商
-		//1 已注册，本地网
-		//2 未注册，但 ME 正在搜索要注册业务的新运营商
-		//3 注册被拒绝
-		//4 未知
-		//5 已注册，漫游
-		//6 注册本地网，SMS-only (仅当<AcT>= E-UTRAN时可能)
-		//7 注册漫游网，SMS-only (仅当<AcT>= E-UTRAN时可能)
-		//8 仅附着紧急承载业务(不支持)
-		//9 注册归属地"CSFB not preferred"业务（仅当<AcT>= E-UTRAN时可能）
-		//10 注册漫游地"CSFB not preferred"业务（仅当<AcT>= E-UTRAN时可能）
-		//11 仅紧急业务可用
-		creg, err := strconv.ParseInt(result[1], 10, 64)
-		if err == nil {
-			return int(creg)
-		}
-	}
-	return -1
-}
-
-func (s *SmsDev) GetCSQ() int {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT+CSQ\r"))
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`\+CSQ: (\d+),\d+\r`).FindStringSubmatch(string(revbuf))
-	if len(result) == 2 {
-		//0 未注册；ME 当前没有搜索要注册业务的新运营商
-		//1 已注册，本地网
-		//2 未注册，但 ME 正在搜索要注册业务的新运营商
-		//3 注册被拒绝
-		//4 未知
-		//5 已注册，漫游
-		//6 注册本地网，SMS-only (仅当<AcT>= E-UTRAN时可能)
-		//7 注册漫游网，SMS-only (仅当<AcT>= E-UTRAN时可能)
-		//8 仅附着紧急承载业务(不支持)
-		//9 注册归属地"CSFB not preferred"业务（仅当<AcT>= E-UTRAN时可能）
-		//10 注册漫游地"CSFB not preferred"业务（仅当<AcT>= E-UTRAN时可能）
-		//11 仅紧急业务可用
-		csq, err := strconv.ParseInt(result[1], 10, 64)
-		if err == nil {
-			return int(csq)
-		}
-	}
-	return 0
-}
-
-func (s *SmsDev) GetCCID() string {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte("AT+CCID\r"))
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`\+CCID: (\d+)\r`).FindStringSubmatch(string(revbuf))
-	if len(result) == 2 {
-		return result[1]
-	}
-	return ""
-}
-
-func (s *SmsDev) EnvironmentInit() error {
-	s.IMEI = s.GetIMEI()
-	time.Sleep(1 * time.Second)
-	s.CREG = s.GetCREG()
-	time.Sleep(1 * time.Second)
-	s.CSQ = s.GetCSQ()
-	time.Sleep(1 * time.Second)
-	s.CCID = s.GetCCID()
-	time.Sleep(1 * time.Second)
-	s.ServiceCenter = s.GetServiceCenterNumber()
-	time.Sleep(1 * time.Second)
-	s.CPINStatus = s.GetCPIN()
-	time.Sleep(1 * time.Second)
-	//s.ReadMsgAll()
-	time.Sleep(1 * time.Second)
-	s.Lock.Lock()
-	s.Query([]byte("AT+CMGF=0\r\n"))
-	s.Query([]byte("AT+CSCS=\"UCS2\"\r"))
-	s.Query([]byte("AT+CSCA?"))
-	s.Lock.Unlock()
-	time.Sleep(1 * time.Second)
-	return nil
-}
-
-func SmsCreate(conf config.SerialConf) (SmsDev, error) {
-	var dev SmsDev
-	var err error
-	dev.Conf = conf
-	err = dev.Init()
-	return dev, err
-}
-
+// Messages is the result of sending an SMS
 type Messages struct {
 	CreateTime time.Time
 	From       string
@@ -283,158 +71,7 @@ type Messages struct {
 	Remark     string
 }
 
-func (s *SmsDev) SendMsg(phone, msg string) Messages {
-	s.Lock.Lock()
-	defer func() {
-		s.Lock.Unlock()
-	}()
-	var m Messages
-	m.CreateTime = time.Now()
-	m.To = phone
-	m.Content = msg
-	m.Type = "send"
-
-	a := []string{"10010", "10000", "10086"}
-	if arrays.ContainsString(a, phone) == -1 && !strings.HasSuffix(phone, "+86") {
-		if len(phone) == 11 {
-			phone = "+86" + phone
-		}
-	}
-	sms := pdu.Encode{
-		Sca:                 "", // Tele2
-		Ucs2:                true,
-		Flash:               false,
-		Address:             phone,
-		Message:             msg,
-		StatusReportRequest: true,
-	}
-	var revBuf []byte
-	pduCoder := pdu.New()
-	defer pduCoder.Done()
-	enc, _ := pduCoder.Encoder(sms)
-	var sendOkNum int
-	for _, at := range enc {
-		patams := strings.Split(at, "\n")
-		if len(patams) > 1 {
-			revBuf, _ = s.Query([]byte(fmt.Sprintf("%s\n", patams[0])))
-			revBuf, _ = s.Query([]byte(patams[1]))
-			revBuf, _ = s.QueryWithWaitTime([]byte{0x1A}, 500)
-			if bytes.Contains(revBuf, []byte("OK")) {
-				sendOkNum++
-			}
-		}
-		time.Sleep(1 * time.Second)
-	}
-
-	fmt.Printf("发送成功%d总数量%d\n", sendOkNum, len(enc))
-	if sendOkNum != len(enc) {
-		m.Status = "ERROR"
-		m.Remark = "发送失败"
-	} else {
-		m.Status = "OK"
-		m.Remark = "发送成功"
-	}
-
-	return m
-}
-
-func (s *SmsDev) ReadMsg(index int) (string, error) {
-	s.Lock.Lock()
-	revbuf, _ := s.QueryWithWaitTime([]byte(fmt.Sprintf("AT+CMGR=%d\r", index)), 500)
-	s.Lock.Unlock()
-	result := regexp.MustCompile(`\+CMGR: \d*,\d*,\d*\r\n[0-9A-Z]+\r`).FindStringSubmatch(string(revbuf))
-	if len(result) == 1 {
-		msg := result[0]
-		return msg, nil
-	}
-	return "", errors.New("暂无信息")
-}
-
-func (s *SmsDev) ReadMsgAll() {
-	var pduCoder pdu.Interface
-	pduCoder = pdu.New().Decoder(s.messageReceiver)
-	defer pduCoder.Done()
-	var i int
-	var msgs []Message
-	s.Messages = msgs
-	for {
-		i++
-		msg, err := s.ReadMsg(i)
-		if err != nil {
-			break
-		} else {
-			pduCoder.Writer().Write([]byte(msg[:len(msg)-1]))
-		}
-	}
-}
-func (s *SmsDev) DelMsg(index int) error {
-	s.Lock.Lock()
-	revbuf, _ := s.Query([]byte(fmt.Sprintf("AT+CMGR=%d\r", index)))
-	s.Lock.Unlock()
-	if strings.Contains(string(revbuf), "OK") {
-		return nil
-	}
-	return errors.New("删除失败")
-}
-
-func (s *SmsDev) DelMsgAll() error {
-	s.Lock.Lock()
-	revbuf, _ := s.Write.Write([]byte("AT+CMGR=1,4\r"))
-	s.Lock.Unlock()
-	if strings.Contains(string(revbuf), "OK") {
-		return nil
-	}
-	return errors.New("删除失败")
-}
-
-type Message struct {
-	Date     time.Time
-	From     string
-	To       string
-	Contenet string
-}
-
-func (s *SmsDev) messageReceiver(msg pdu.Message) {
-	var out string
-	out += "New message found\n"
-	if msg.Error() != nil {
-		out += "Message error\n"
-		out += msg.Error().Error() + "\n"
-		//return
-	}
-
-	out += " SMSC:"
-	out += msg.ServiceCentreAddress()
-	if msg.Type() == pdu.TypeSmsStatusReport {
-		out += " (status report: ["
-		out += msg.DischargeTime().String()
-		out += "] '"
-		out += msg.ReportStatus().String()
-		out += "')"
-	}
-	out += "\n"
-	out += " Date:" + msg.ServiceCentreTime().String()
-	out += "\n"
-	out += " From:"
-	out += msg.OriginatingAddress() + "\n"
-	out += " SMS ("
-	out += fmt.Sprintf("%d", msg.DataParts())
-	out += "):"
-	out += msg.Data() + "\n"
-	if msg.OriginatingAddress() == s.ServiceCenter.Phone {
-		result := regexp.MustCompile(`余额([0-9\.]*?)元`).FindStringSubmatch(msg.Data())
-		if len(result) == 2 {
-			s.Balance, _ = strconv.ParseFloat(result[1], 64)
-		}
-	}
-	var m Message
-	m.Date = msg.ServiceCentreTime()
-	m.From = msg.OriginatingAddress()
-	m.Contenet = msg.Data()
-	m.To = msg.ServiceCentreAddress()
-	s.Messages = append(s.Messages, m)
-}
-
+// CallInfo represents a call result
 type CallInfo struct {
 	CreateTime time.Time
 	To         string
@@ -444,105 +81,757 @@ type CallInfo struct {
 	Remark     string
 }
 
-func (s *SmsDev) Call(phone, msg string, isLast bool) CallInfo {
-	s.Lock.Lock()
-	var r CallInfo
-	r.To = phone
-	r.Content = msg
-	r.CreateTime = time.Now()
-	var answered bool
-	_, err := s.QueryWithWaitTime([]byte("AT+CHUP\r"), 500)
-	if err != nil {
-		return CallInfo{}
-	}
-	time.Sleep(1 * time.Second)
-	revbuf, _ := s.Query([]byte(fmt.Sprintf("ATD%s;\r\n", phone)))
-	fmt.Printf("拨号成功: %s\n", phone)
-	time.Sleep(2 * time.Second)
-	var dIndex int
-	for {
+// SmsDev represents the SMS modem device
+type SmsDev struct {
+	Transport   transport.Transport
+	reader      *bufio.Reader
+	conf        config.TransportConfig // 可以是串口或TCP配置
+	ctx         context.Context
+	cancel      context.CancelFunc
+	mu          sync.Mutex
+	Initialized bool
 
-		revbuf, _ = s.QueryWithWaitTime([]byte("AT+CLCC\r\n"), 500)
-		if len(string(revbuf)) < 11 && dIndex > 1 {
-			fmt.Println("未知响应退出等待...")
-			break
-		}
-
-		checkStr := fmt.Sprintf(",0,0,0,\"%s\"", phone)
-
-		if strings.Contains(string(revbuf), checkStr) {
-			fmt.Printf("已接听准备播报语音: %s\n", msg)
-			answered = true
-			break
-		} else {
-			fmt.Println("等待接听....")
-		}
-
-		if !strings.Contains(string(revbuf), "+CLCC:") && len(revbuf) == 14 && dIndex > 5 {
-			fmt.Println("已超时...")
-			break
-		}
-
-		hupCheckStr := fmt.Sprintf(",3,0,0,\"%s\"", phone)
-		if strings.Contains(string(revbuf), hupCheckStr) {
-			fmt.Printf("已连接等待接听: %s\n", msg)
-		}
-
-		time.Sleep(1000 * time.Millisecond)
-		dIndex++
-		if dIndex > 10 {
-			break
-		}
-	}
-	if answered {
-		// 休眠1秒等待接听
-		time.Sleep(1 * time.Second)
-		// 播报的信息
-		bbmsg := msg
-		gbkEncoder := simplifiedchinese.GBK.NewEncoder()
-		gbkBytes, err := gbkEncoder.Bytes([]byte(bbmsg))
-		revbuf, err = s.Query([]byte(fmt.Sprintf("AT+QWTTS=1,1,2,\"%s\"\r", gbkBytes)))
-		time.Sleep(10 * time.Millisecond)
-		if err == nil {
-			fmt.Println(string(revbuf))
-		} else {
-			fmt.Println(err)
-		}
-		xm := CountMsg(bbmsg)/3 + 5
-		r.Time = xm + 2
-		r.Status = "OK"
-		r.Remark = "已接通"
-		fmt.Printf("文字 %d 个 休眠 %d 秒 \n", CountMsg(bbmsg), xm)
-		time.Sleep(time.Duration(xm) * time.Second)
-	} else {
-		r.Time = 0
-		r.Status = "ERROR"
-		r.Remark = "未接通"
-	}
-	s.Query([]byte("AT+CHUP\r"))
-	s.Lock.Unlock()
-	fmt.Println("已挂断")
-	if !answered {
-		if s.NoAnswerSendSms && isLast {
-			// 未接听补发短信
-			time.Sleep(5 * time.Second)
-			s.SendMsg(phone, msg)
-			r.Remark = "未接听,短信已转发"
-		}
-	}
-	time.Sleep(500 * time.Millisecond)
-	return r
+	// 其他字段：IMEI、CSQ、消息等...
+	imei            string
+	CREG            int
+	CSQ             int
+	ccid            string
+	CPINStatus      string
+	ServiceCenter   ServiceCenterInfo
+	Balance         float64
+	messages        []Message
+	NoAnswerSendSms bool
 }
 
-func CountMsg(msg string) int {
-	chineseCount := 0
-	letterDigitCount := 0
-	for _, char := range msg {
-		if unicode.Is(unicode.Han, char) {
-			chineseCount++
-		} else if unicode.IsLetter(char) || unicode.IsDigit(char) {
-			letterDigitCount++
+// NewSmsDev creates a new SmsDev instance
+func NewSmsDev(conf config.TransportConfig) (*SmsDev, error) {
+	var trans transport.Transport
+	var err error
+
+	switch strings.ToLower(conf.Type) {
+	case "serial":
+		serialConf := transport.SerialConfig{
+			Name:          conf.SerialName,
+			Baud:          conf.SerialBaud,
+			Size:          conf.SerialDataBits,
+			StopBits:      float32(conf.SerialStopBits),
+			Parity:        conf.SerialParity,
+			ReadTimeoutMs: conf.SerialTimeoutMs,
+		}
+		trans, err = transport.NewSerialTransport(serialConf)
+	case "tcp":
+		timeout := time.Duration(conf.TCPTimeoutMs) * time.Millisecond
+		trans, err = transport.NewTCPTransport(conf.TCPAddress, timeout)
+	default:
+		return nil, errors.New("unsupported Transport type: " + conf.Type)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Transport: %w", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	dev := &SmsDev{
+		Transport:       trans,
+		reader:          bufio.NewReader(trans),
+		conf:            conf,
+		ctx:             ctx,
+		cancel:          cancel,
+		NoAnswerSendSms: false,
+	}
+
+	return dev, nil
+}
+
+// Check sends AT to verify connection
+func (s *SmsDev) Check() error {
+	resp, err := s.query("AT\r", 500*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(resp, "OK") {
+		return errors.New("AT check failed: no OK response")
+	}
+	return nil
+}
+
+// query sends an AT command and waits for response
+//func (s *SmsDev) query(cmd string, timeout time.Duration) (string, error) {
+//	//s.mu.Lock()
+//	//defer s.mu.Unlock()
+//
+//	if !s.Initialized {
+//		return "", ErrDeviceNotInit
+//	}
+//
+//	command := cmd + "\r"
+//	fmt.Printf("SEND: %s\n", command)
+//
+//	if _, err := s.Transport.Write([]byte(command)); err != nil {
+//		return "", fmt.Errorf("write failed: %w", err)
+//	}
+//
+//	var buf bytes.Buffer
+//	startTime := time.Now()
+//	deadline := startTime.Add(timeout)
+//
+//	// 特殊命令处理
+//	var expectPrompt bool
+//	if strings.HasPrefix(cmd, "AT+CMGS=") || strings.HasPrefix(cmd, "AT+CMSS=") {
+//		expectPrompt = true // 等待 ">" 提示符
+//	}
+//
+//	for time.Now().Before(deadline) {
+//		// 设置单次读取超时（非阻塞）
+//		_ = s.Transport.SetReadTimeout(100 * time.Millisecond) // 尽量设置，失败也无所谓
+//
+//		b, err := s.reader.ReadByte()
+//		if err != nil {
+//			if errors.Is(err, io.EOF) {
+//				continue
+//			}
+//			// 仅记录，不立即返回
+//			if time.Since(startTime) > 300*time.Millisecond {
+//				break // 已发送一段时间，可认为失败
+//			}
+//			continue
+//		}
+//
+//		buf.WriteByte(b)
+//		combined := buf.String()
+//
+//		// 1. 检查是否有 "OK" 或 "ERROR"
+//		if strings.Contains(combined, "OK") {
+//			fmt.Printf("REV: %q\n", combined)
+//			fmt.Printf("HEX: %02X\n", combined)
+//			return combined, nil
+//		}
+//		if strings.Contains(combined, "ERROR") {
+//			fmt.Printf("REV: %q\n", combined)
+//			return combined, errors.New("AT command error: " + extractError(combined))
+//		}
+//
+//		// 2. 特殊命令：等待 ">" 提示符
+//		if expectPrompt && strings.Contains(combined, "> ") {
+//			fmt.Printf("REV: %q (Prompt received)\n", combined)
+//			return combined, nil
+//		}
+//
+//		// 3. 检查是否收到最终响应（如 "+CMGS: 123"）
+//		if hasFinalResponse(combined) {
+//			fmt.Printf("REV: %q (Final response)\n", combined)
+//			return combined, nil
+//		}
+//
+//		// 4. 检查是否收到 CMS ERROR
+//		if strings.Contains(combined, "+CMS ERROR") {
+//			fmt.Printf("REV: %q\n", combined)
+//			return combined, errors.New("CMS ERROR")
+//		}
+//		if strings.Contains(combined, "+CME ERROR") {
+//			fmt.Printf("REV: %q\n", combined)
+//			return combined, errors.New("CME ERROR")
+//		}
+//
+//		// 5. 防止无限等待：如果收到换行后长时间无数据，且已有内容，可返回
+//		//if strings.HasSuffix(combined, "\r\n") || strings.HasSuffix(combined, "\n") {
+//		//	// 小等待后判断是否结束
+//		//	time.Sleep(200 * time.Millisecond)
+//		//	if s.reader.Buffered() == 0 {
+//		//		if len(strings.TrimSpace(combined)) > 0 {
+//		//			fmt.Printf("REV: %q (No more data)\n", combined)
+//		//			return combined, nil
+//		//		}
+//		//	}
+//		//}
+//	}
+//
+//	// 超时兜底
+//	response := buf.String()
+//	if response == "" {
+//		return "", ErrTimeout
+//	}
+//
+//	// 有响应但无 OK → 可能是中间响应
+//	fmt.Printf("REV: %q (Timeout, but got partial response)\n", response)
+//	return response, nil
+//}
+
+func (s *SmsDev) query(cmd string, timeout time.Duration) (string, error) {
+	//s.mu.Lock()
+	//defer s.mu.Unlock()
+	command := cmd
+	begin := time.Now()
+	defer func() {
+		fmt.Printf("%s 消耗了 %d ms\n", command, time.Now().Sub(begin).Milliseconds())
+	}()
+	if !s.Initialized {
+		return "", ErrDeviceNotInit
+	}
+
+	fmt.Printf("SEND: %s\n", command)
+
+	if _, err := s.Transport.Write([]byte(command)); err != nil {
+		return "", fmt.Errorf("write failed: %w", err)
+	}
+	//time.Sleep(10 * time.Millisecond)
+	var buf bytes.Buffer
+	deadline := time.Now().Add(timeout)
+	lastActivity := time.Now()
+
+	for time.Now().Before(deadline) {
+		// 尝试设置读取超时（失败也无所谓）
+		_ = s.Transport.SetReadTimeout(500 * time.Millisecond)
+		var readBuf = make([]byte, 1024)
+		n, err := s.reader.Read(readBuf)
+		now := time.Now()
+
+		if err != nil {
+			// 仅当静默超时（50ms）触发时，才认为响应结束
+			if now.Sub(lastActivity) >= 100*time.Millisecond {
+				fmt.Printf("超时退出接收")
+				break
+			}
+			continue
+		}
+
+		// 有新数据到达
+		buf.Write(readBuf[:n])
+		lastActivity = now
+
+		// 实时检查是否包含终止关键词（可选优化）
+		combined := buf.String()
+		if hasTerminationSignal(combined) {
+			break
+		}
+
+		// 防止无限等待：如果已收到 `\r\n` 且缓冲区为空，可提前结束
+		//if (strings.HasSuffix(combined, "\r\n") || strings.HasSuffix(combined, "\n")) &&
+		//	s.reader.Buffered() == 0 {
+		//	time.Sleep(10 * time.Millisecond)
+		//	if s.reader.Buffered() == 0 {
+		//		break
+		//	}
+		//}
+	}
+
+	response := buf.String()
+	if response == "" {
+		return "", ErrNoResponse
+	}
+
+	// 日志输出
+	fmt.Printf("REV: %q\n", response)
+	if len(response) > 0 {
+		fmt.Printf("HEX: %02X\n", []byte(response))
+	}
+
+	return response, nil
+}
+
+// 是否出现可提前终止的信号
+func hasTerminationSignal(s string) bool {
+	return strings.Contains(s, "OK") ||
+		strings.Contains(s, "ERROR") ||
+		strings.Contains(s, "+CMS ERROR") ||
+		strings.Contains(s, "+CME ERROR") ||
+		strings.Contains(s, "> ") || // 如 AT+CMGS 提示符
+		hasFinalResponse(s) // 如 +CMGS: 123
+}
+
+// 判断是否为最终响应（如 +CMGS: 123）
+var finalResponsePatterns = []*regexp.Regexp{
+	regexp.MustCompile(`\+CMGS:`),
+	regexp.MustCompile(`\+CMSS:`),
+	regexp.MustCompile(`\+CMTI:`),
+	regexp.MustCompile(`\+CUSD:`),
+	regexp.MustCompile(`\+CLCC:`),
+}
+
+func hasFinalResponse(s string) bool {
+	for _, re := range finalResponsePatterns {
+		if re.MatchString(s) {
+			return true
 		}
 	}
-	return chineseCount + letterDigitCount
+	return false
+}
+func extractError(s string) string {
+	re := regexp.MustCompile(`ERROR\s*:\s*(\d+)`)
+	match := re.FindStringSubmatch(s)
+	if len(match) > 1 {
+		return match[1]
+	}
+	return "unknown"
+}
+
+// EnvironmentInit sets up the modem environment
+func (s *SmsDev) EnvironmentInit() error {
+	var err error
+	s.Initialized = true
+	s.imei, err = s.GetIMEI()
+	if err != nil {
+		return err
+	}
+
+	time.Sleep(time.Second)
+	s.CREG, err = s.GetCREG()
+	if err != nil {
+		return err
+	}
+
+	time.Sleep(time.Second)
+	s.CSQ, err = s.GetCSQ()
+	if err != nil {
+		return err
+	}
+
+	time.Sleep(time.Second)
+	s.ccid, err = s.GetCCID()
+	if err != nil {
+		return err
+	}
+
+	time.Sleep(time.Second)
+	s.ServiceCenter, _ = s.GetServiceCenterNumber()
+
+	time.Sleep(time.Second)
+	s.CPINStatus, err = s.GetCPIN()
+	if err != nil {
+		return err
+	}
+
+	// Set text mode to UCS2 and PDU mode
+	//_, _ = s.query("AT+CMGF=0", 1*time.Second)
+	//_, _ = s.query("AT+CSCS=\"UCS2\"", 1*time.Second)
+	//_, _ = s.query("AT+CSCA?", 1*time.Second)
+
+	return nil
+}
+
+// GetIMEI gets device IMEI
+func (s *SmsDev) GetIMEI() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query("AT+CGSN\r", 1*time.Second)
+	if err != nil {
+		return "", err
+	}
+	re := regexp.MustCompile(`(\d{15})`)
+	match := re.FindStringSubmatch(resp)
+	if len(match) > 1 {
+		return match[1], nil
+	}
+	return "", errors.New("IMEI not found")
+}
+
+// GetCPIN gets SIM card status
+func (s *SmsDev) GetCPIN() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query("AT+CPIN?\r", 1*time.Second)
+	if err != nil {
+		return "", err
+	}
+	re := regexp.MustCompile(`\+CPIN: (\w+)`)
+	match := re.FindStringSubmatch(resp)
+	if len(match) > 1 {
+		return match[1], nil
+	}
+	return "", errors.New("CPIN status not found")
+}
+
+// GetCREG gets network registration status
+func (s *SmsDev) GetCREG() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query("AT+CREG?\r", 1*time.Second)
+	if err != nil {
+		return -1, err
+	}
+	re := regexp.MustCompile(`\+CREG: \d,(\d)`)
+	match := re.FindStringSubmatch(resp)
+	if len(match) > 1 {
+		n, _ := strconv.Atoi(match[1])
+		return n, nil
+	}
+	return -1, errors.New("CREG not found")
+}
+
+// GetCSQ gets signal quality
+func (s *SmsDev) GetCSQ() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query("AT+CSQ\r", 1*time.Second)
+	if err != nil {
+		return 0, err
+	}
+	re := regexp.MustCompile(`\+CSQ: (\d+),`)
+	match := re.FindStringSubmatch(resp)
+	if len(match) > 1 {
+		n, _ := strconv.Atoi(match[1])
+		return n, nil
+	}
+	return 0, errors.New("CSQ not found")
+}
+
+// GetCCID gets SIM card ID
+func (s *SmsDev) GetCCID() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query("AT+CCID\r", 1*time.Second)
+	if err != nil {
+		return "", err
+	}
+	re := regexp.MustCompile(`\+CCID([^\d]+)(\d+)`)
+	match := re.FindStringSubmatch(resp)
+	if len(match) > 1 {
+		return match[1], nil
+	}
+	return "", errors.New("CCID not found")
+}
+
+// GetServiceCenterNumber returns service center info based on operator
+func (s *SmsDev) GetServiceCenterNumber() (ServiceCenterInfo, error) {
+	operator, err := s.getOperator()
+	if err != nil {
+		return ServiceCenterInfo{}, err
+	}
+
+	switch {
+	case strings.Contains(operator, "CHN-UNICOM"):
+		return ServiceCenterInfo{Name: "中国联通", Phone: "10010"}, nil
+	case strings.Contains(operator, "CHN-MOBILE"):
+		return ServiceCenterInfo{Name: "中国移动", Phone: "10086"}, nil
+	case strings.Contains(operator, "CHN-TELECOM"):
+		return ServiceCenterInfo{Name: "中国电信", Phone: "10000"}, nil
+	default:
+		name, phone := getOperatorName(operator)
+		return ServiceCenterInfo{Name: name, Phone: phone}, nil
+	}
+}
+
+func getOperatorName(mccmnc string) (string, string) {
+	switch mccmnc {
+	case "46000", "46002", "46004", "46007":
+		return "中国移动", "10086"
+	case "46001", "46006", "46009":
+		return "中国联通", "10010"
+	case "46003", "46005", "46011":
+		return "中国电信", "10000"
+	default:
+		return "未知运营商", ""
+	}
+}
+
+func (s *SmsDev) getOperator() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query("AT+COPS?\r", 1*time.Second)
+	if err != nil {
+		return "", err
+	}
+	re := regexp.MustCompile(`"([^"]+)"`)
+	match := re.FindStringSubmatch(resp)
+	if len(match) > 1 {
+		return match[1], nil
+	}
+	return "", errors.New("operator not found")
+}
+
+// SendMsg sends an SMS
+func (s *SmsDev) SendMsg(phone, msg string) (Messages, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.Initialized {
+		return Messages{}, ErrDeviceNotInit
+	}
+
+	var result Messages
+	result.CreateTime = time.Now()
+	result.To = phone
+	result.Content = msg
+	result.Type = "send"
+
+	// Normalize phone number
+	phone = normalizePhone(phone)
+
+	sms := pdu.Encode{
+		Ucs2:                true,
+		Address:             phone,
+		Message:             msg,
+		StatusReportRequest: true,
+	}
+
+	pduCoder := pdu.New()
+	defer pduCoder.Done()
+
+	encoded, err := pduCoder.Encoder(sms)
+	if err != nil {
+		result.Status = "ERROR"
+		result.Remark = "PDU encode failed: " + err.Error()
+		return result, err
+	}
+
+	successCount := 0
+	for _, at := range encoded {
+		lines := strings.Split(strings.TrimSpace(at), "\n")
+		for _, line := range lines {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			resp, err := s.query(line, 1*time.Second)
+			if err != nil {
+				continue
+			}
+			if strings.Contains(resp, "ERROR") {
+				continue
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		time.Sleep(1000 * time.Millisecond)
+		// Send Ctrl+Z
+		resp, err := s.query(string(0x1A), 500*time.Millisecond)
+		if err == nil && strings.Contains(resp, "OK") {
+			successCount++
+		}
+		time.Sleep(1 * time.Second)
+	}
+
+	if successCount == len(encoded) {
+		result.Status = "OK"
+		result.Remark = "发送成功"
+	} else {
+		result.Status = "ERROR"
+		result.Remark = fmt.Sprintf("发送失败: %d/%d 成功", successCount, len(encoded))
+	}
+
+	return result, nil
+}
+
+// normalizePhone normalizes phone number to international format
+func normalizePhone(phone string) string {
+	known := []string{"10010", "10000", "10086"}
+	if arrays.ContainsString(known, phone) != -1 || strings.HasSuffix(phone, "+86") {
+		return phone
+	}
+	if len(phone) == 11 && phone[0] == '1' {
+		return "+86" + phone
+	}
+	return phone
+}
+
+// ReadMsg reads a message by index
+func (s *SmsDev) ReadMsg(index int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, err := s.query(fmt.Sprintf("AT+CMGR=%d\r", index), 1000*time.Millisecond)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(resp, "ERROR") {
+		return "", ErrReadFailed
+	}
+	re := regexp.MustCompile(`\+CMGR:.*\r\n[0-9A-Z]+\r`)
+	match := re.FindString(resp)
+	if match == "" {
+		return "", ErrReadFailed
+	}
+	return match, nil
+}
+
+func messageReceiver(msg pdu.Message) {
+	var out *bytes.Buffer
+
+	out = &bytes.Buffer{}
+	defer log.Println(out)
+
+	fmt.Fprintln(out, "New message found")
+	//if msg.Error() != nil {
+	//	fmt.Fprintf(out, " * Type: %s\n", msg.Type())
+	//	fmt.Fprintf(out, " * Message error: %s\n", msg.Error())
+	//	return
+	//}
+
+	fmt.Fprintf(out, " * SMSC: %s", msg.ServiceCentreAddress())
+	if msg.Type() == pdu.TypeSmsStatusReport {
+		fmt.Fprintf(out, " (status report: [%s] %s)", msg.DischargeTime(), msg.ReportStatus())
+	}
+	fmt.Fprintln(out, "")
+
+	fmt.Fprintf(out, " * From: %s\n", msg.OriginatingAddress())
+	fmt.Fprintf(out, " * Type: %s\n", msg.Type())
+	fmt.Fprintf(out, " * SMS (%d): %s\n", msg.DataParts(), msg.Data())
+}
+
+// ReadMsgAll reads all messages and parses them
+func (s *SmsDev) ReadMsgAll() []Message {
+	var messages []Message
+	pduCoder := pdu.New().Decoder(func(msg pdu.Message) {
+		var m Message
+		m.Date = msg.ServiceCentreTime()
+		m.From = msg.OriginatingAddress()
+		m.Contenet = msg.Data()
+		m.To = msg.ServiceCentreAddress()
+		fmt.Printf(msg.Data())
+		// Balance extraction
+		if m.From == s.ServiceCenter.Phone {
+			re := regexp.MustCompile(`余额([0-9\.]+)元`)
+			if match := re.FindStringSubmatch(m.Contenet); len(match) == 2 {
+				if balance, err := strconv.ParseFloat(match[1], 64); err == nil {
+					s.Balance = balance
+				}
+			}
+		}
+		messages = append(messages, m)
+	})
+	//pduCoder := pdu.New().Decoder(messageReceiver)
+	for i := 1; ; i++ {
+		raw, err := s.ReadMsg(i)
+		if err != nil {
+			fmt.Printf("ReadMsg index %d failed: %v\n", i, err)
+			break
+		}
+		fmt.Printf("Raw PDU Response [%d]: %q\n", i, raw)
+
+		n, err := pduCoder.Writer().Write([]byte(strings.TrimSpace(raw)))
+		if err != nil {
+			fmt.Printf("PDU Write failed for index %d: %v, written %d bytes\n", i, err, n)
+		}
+		//time.Sleep(time.Second)
+	}
+	pduCoder.Done()
+	s.messages = messages
+	return messages
+}
+
+// DelMsg deletes a message by index
+func (s *SmsDev) DelMsg(index int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.query(fmt.Sprintf("AT+CMGD=%d\r", index), 1*time.Second)
+	return err
+}
+
+// DelMsgAll deletes all messages
+func (s *SmsDev) DelMsgAll() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.query("AT+CMGD=1,4\r", 1*time.Second)
+	return err
+}
+
+// Call makes a voice call and plays TTS
+func (s *SmsDev) Call(phone, msg string, isLast bool) CallInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var result CallInfo
+	result.CreateTime = time.Now()
+	result.To = phone
+	result.Content = msg
+
+	// Hang up any existing call
+	_, _ = s.query("AT+CHUP\r", 500*time.Millisecond)
+	time.Sleep(1 * time.Second)
+
+	// Dial
+	_, _ = s.query("ATD"+phone+";\r", 1*time.Second)
+	fmt.Printf("拨号成功: %s\n", phone)
+	time.Sleep(2 * time.Second)
+
+	var answered bool
+	for i := 0; i < 10; i++ {
+		resp, _ := s.query("AT+CLCC\r", 500*time.Millisecond)
+
+		if strings.Contains(resp, fmt.Sprintf(",0,0,0,\"%s\"", phone)) {
+			fmt.Printf("已接听，准备播报语音: %s\n", msg)
+			answered = true
+			break
+		}
+
+		if strings.Contains(resp, fmt.Sprintf(",3,0,0,\"%s\"", phone)) {
+			fmt.Println("等待接听...")
+		}
+
+		time.Sleep(1 * time.Second)
+	}
+
+	if answered {
+		time.Sleep(1 * time.Second)
+		gbkEncoder := simplifiedchinese.GBK.NewEncoder()
+		gbkBytes, err := gbkEncoder.Bytes([]byte(msg))
+		if err != nil {
+			result.Remark = "TTS encoding failed"
+		} else {
+			_, _ = s.query(fmt.Sprintf("AT+QWTTS=1,1,2,\"%s %s\"\r", gbkBytes, gbkBytes), 100*time.Millisecond)
+		}
+
+		duration := CountMsg(msg)/2 + 5
+		result.Time = duration + 2
+		result.Status = "OK"
+		result.Remark = "已接通"
+		time.Sleep(time.Duration(duration) * time.Second)
+	} else {
+		result.Status = "ERROR"
+		result.Remark = "未接通"
+	}
+
+	// Hang up
+	_, _ = s.query("AT+CHUP\r", 500*time.Millisecond)
+	fmt.Println("已挂断")
+
+	// Send fallback SMS if not answered
+	if !answered && s.NoAnswerSendSms && isLast {
+		time.Sleep(5 * time.Second)
+		_, _ = s.SendMsg(phone, msg)
+		result.Remark = "未接听，短信已转发"
+	}
+
+	time.Sleep(500 * time.Millisecond)
+	return result
+}
+
+// SetNoAnswerSendSms enables fallback SMS on no answer
+func (s *SmsDev) SetNoAnswerSendSms(enable bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.NoAnswerSendSms = enable
+}
+
+// Close closes the serial port
+func (s *SmsDev) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if s.Transport != nil {
+		return s.Transport.Close()
+	}
+	return nil
+}
+
+func (s *SmsDev) Init() interface{} {
+	err := s.EnvironmentInit()
+	s.ReadMsgAll()
+	if err != nil {
+		return nil
+	}
+	return nil
+}
+
+// CountMsg counts Chinese characters and alphanumeric
+func CountMsg(msg string) int {
+	var count int
+	for _, r := range msg {
+		if unicode.Is(unicode.Han, r) {
+			count++
+		} else if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			count++
+		}
+	}
+	return count
 }

@@ -19,3 +19,19 @@ type Args struct {
 }
 
 var ARGS Args
+
+type TransportConfig struct {
+	Type string
+
+	// Serial
+	SerialName      string
+	SerialBaud      int
+	SerialDataBits  byte
+	SerialStopBits  int
+	SerialParity    string // N/E/O
+	SerialTimeoutMs int
+
+	// TCP
+	TCPAddress   string
+	TCPTimeoutMs int
+}

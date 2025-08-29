@@ -2,15 +2,10 @@ package main
 
 import (
 	"SMSCall/web"
-	"time"
 )
 
 func main() {
-
-	go func() {
-		web.WebRun()
-	}()
-	for {
-		time.Sleep(5 * time.Second)
-	}
+	app := web.NewApp()
+	_ = app.Init()
+	app.Run()
 }

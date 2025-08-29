@@ -134,7 +134,7 @@
       text-shadow: 0 0 1px rgba(250, 250, 250, .5);
       color: #FAFAFA;
       font-size: 14px;
-      letter-spacing: 1
+      /*letter-spacing: 1*/
     }
 
     .box .icon {
@@ -169,23 +169,44 @@
       window.parent.Upgrade_flag || $.ajax({
         url: "/cgi-bin/SystemStatusSnapshot",
         type: "get",
-        cache: !1,
-        timeout: 2e3,
+        cache: false,
+        timeout: 2000,
         dataType: "json",
         success: function(i) {
-          for (var e in i) "signalQuality" == e ? $("#" + e + " span:first").html(i.rssi.value + i[e]
-                  .value) : "operator" == e ? ($("#" + e + " .icon").removeClass(
-                  "operator chinaMobile chinaUnicom chinaTelecom"), $("#" + e + " .icon").addClass(
-                  "中国移动" == i.operator.value ? "icon chinaMobile" : "中国联通" == i.operator.value ?
-                          "icon chinaUnicom" : "中国电信" == i.operator.value ? "icon chinaTelecom" :
-                                  "icon operator"), $("#" + e + " span:first").html(i[e].value)) : $("#" + e +
-                  " span:first").html(i[e].value), $("#" + e).css("normal" == i[e].status ? {
-            "background-color": "#56abe4"
-          } : {
-            "background-color": "#eb4f38"
-          })
+          if (!i.data) return;
+
+          for (var e in i.data) {
+            var item = i.data[e];
+            var $el = $("#" + e);
+            if (!$el.length) continue;
+
+            if (e === "signalQuality") {
+              $el.find("span:first").html(i.data.rssi.value + " " + item.value);
+            } else if (e === "uptime") {
+              $el.find("span:first").html(item.value );
+            } else if (e === "balance") {
+              $el.find("span:first").html(item.value);
+            } else if (e === "operator") {
+              $el.find(".icon")
+                      .removeClass("operator chinaMobile chinaUnicom chinaTelecom")
+                      .addClass(
+                              item.value === "中国移动" ? "icon chinaMobile" :
+                                      item.value === "中国联通" ? "icon chinaUnicom" :
+                                              item.value === "中国电信" ? "icon chinaTelecom" :
+                                                      "icon operator"
+                      );
+              $el.find("span:first").html(item.value || "未识别");
+            } else {
+              $el.find("span:first").html(item.value || "未知");
+            }
+
+            $el.css("background-color", item.status === "normal" ? "#56abe4" : "#eb4f38");
+          }
+        },
+        error: function() {
+          console.log("获取状态失败");
         }
-      })
+      });
     }
 	
     $(document).ready(function() {
@@ -217,16 +238,16 @@
     <div class="icon isGSMNetReg"></div>
     <div class="value"><span>未注册</span><span></span></div>
   </div>
-<!--  <div class="box" id="operator" style="width: 150px; background-color: rgb(235, 79, 56);">-->
-<!--    <div class="title">网络运营商</div>-->
-<!--    <div class="icon operator"></div>-->
-<!--    <div class="value"><span>未知</span><span></span></div>-->
-<!--  </div>-->
-<!--  <div class="box" id="balance" style="width: 150px; background-color: rgb(235, 79, 56);">-->
-<!--    <div class="title">SIM卡余额</div>-->
-<!--    <div class="icon balance"></div>-->
-<!--    <div class="value"><span>0</span><span>元</span></div>-->
-<!--  </div>-->
+  <div class="box" id="operator" style="width: 150px; background-color: rgb(235, 79, 56);">
+    <div class="title">网络运营商</div>
+    <div class="icon operator"></div>
+    <div class="value"><span>未知</span><span></span></div>
+  </div>
+  <div class="box" id="balance" style="width: 150px; background-color: rgb(235, 79, 56);">
+    <div class="title">SIM卡余额</div>
+    <div class="icon balance"></div>
+    <div class="value"><span>0</span><span>元</span></div>
+  </div>
 </div>
 </body>
 </html>
