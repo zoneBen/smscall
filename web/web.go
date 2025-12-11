@@ -7,14 +7,15 @@ import (
 	"SMSCall/sms"
 	"embed"
 	"fmt"
-	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 	"net/http"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 type SystemStatusResponse struct {
@@ -196,19 +197,12 @@ func (a *App) setupSmsDev() {
 
 // Connect 连接短信设备
 func (a *App) Connect() error {
-	conf := config.TransportConfig{
-		Type:            "serial",
-		SerialName:      a.GetSetting("SerialController", "COM4"),
-		SerialBaud:      a.parseInt(a.GetSetting("SerialBaudRate", "115200"), 115200),
-		SerialDataBits:  byte(a.parseInt(a.GetSetting("SerialDataBits", "8"), 8)),
-		SerialStopBits:  a.parseInt(a.GetSetting("SerialStopBits", "1"), 1),
-		SerialParity:    a.GetSetting("SerialParity", "N"),
-		SerialTimeoutMs: 3000,
+	// 从 config.json 加载配置
+	if err := config.LoadConfig("config.json"); err != nil {
+		return fmt.Errorf("加载配置文件失败: %w", err)
 	}
-	//conf.SerialName = "COM4"
-	conf.Type = "tcp"
-	conf.TCPAddress = "10.10.140.202:8899"
-	conf.TCPTimeoutMs = 500
+
+	conf := config.GetTransportConfig()
 	dev, err := sms.NewSmsDev(conf)
 	if err != nil {
 		return fmt.Errorf("创建设备失败: %w", err)

@@ -1,0 +1,13 @@
+{
+    "transport": {
+        "type": "tcp",
+        "serial_name": "COM4",
+        "serial_baud": 115200,
+        "serial_data_bits": 8,
+        "serial_stop_bits": 1,
+        "serial_parity": "N",
+        "serial_timeout_ms": 3000,
+        "tcp_address": "cloud.mrcong.cn:30109",
+        "tcp_timeout_ms": 500
+    }
+}

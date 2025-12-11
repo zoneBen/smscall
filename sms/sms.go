@@ -10,8 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/wxnacy/wgo/arrays"
-	"golang.org/x/text/encoding/simplifiedchinese"
 	"log"
 	"regexp"
 	"strconv"
@@ -19,6 +17,9 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/wxnacy/wgo/arrays"
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 var (
@@ -85,6 +86,7 @@ type CallInfo struct {
 type SmsDev struct {
 	Transport   transport.Transport
 	reader      *bufio.Reader
+	readerMu    sync.Mutex             // 保护 reader 的独立锁
 	conf        config.TransportConfig // 可以是串口或TCP配置
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -138,6 +140,20 @@ func NewSmsDev(conf config.TransportConfig) (*SmsDev, error) {
 		ctx:             ctx,
 		cancel:          cancel,
 		NoAnswerSendSms: false,
+	}
+
+	// 如果是 TCP 传输，设置重连回调以重建 reader
+	if tcpTrans, ok := trans.(*transport.TCPTransport); ok {
+		tcpTrans.SetOnReconnect(func() {
+			// 使用独立的 readerMu 锁，避免与业务锁 mu 死锁
+			dev.readerMu.Lock()
+			defer dev.readerMu.Unlock()
+			// 重连后重建 reader，清除旧缓冲区
+			dev.reader = bufio.NewReader(trans)
+			log.Printf("[SmsDev] Reader rebuilt after reconnect")
+			// 短暂延迟让链路稳定
+			time.Sleep(100 * time.Millisecond)
+		})
 	}
 
 	return dev, nil
@@ -283,7 +299,13 @@ func (s *SmsDev) query(cmd string, timeout time.Duration) (string, error) {
 		// 尝试设置读取超时（失败也无所谓）
 		_ = s.Transport.SetReadTimeout(500 * time.Millisecond)
 		var readBuf = make([]byte, 1024)
-		n, err := s.reader.Read(readBuf)
+
+		// 使用 readerMu 保护，获取最新的 reader
+		s.readerMu.Lock()
+		reader := s.reader
+		s.readerMu.Unlock()
+
+		n, err := reader.Read(readBuf)
 		now := time.Now()
 
 		if err != nil {
