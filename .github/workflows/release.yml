@@ -202,7 +202,7 @@ jobs:
           if [ ! -f "$iscc" ]; then
             iscc="/c/Program Files/Inno Setup 6/ISCC.exe"
           fi
-          "$iscc" "/DMyAppVersion=${APP_VERSION}" "packaging/windows/smscall.iss"
+          MSYS_NO_PATHCONV=1 "$iscc" "/DMyAppVersion=${APP_VERSION}" "packaging/windows/smscall.iss"
           ls -lh dist/windows/
 
       - uses: actions/upload-artifact@v4
