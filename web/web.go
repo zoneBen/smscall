@@ -7,9 +7,11 @@ import (
 	"SMSCall/sms"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -148,14 +150,15 @@ func (a *App) setupRouter() {
 	a.Engine.POST("/cgi-bin/NoticePush", a.NoticePush)
 	a.Engine.GET("/cgi-bin/SystemStatusSnapshot", a.SystemStatusSnapshot)
 	a.Engine.GET("/cgi-bin/getSerialPort", a.GetSettings)
-	a.Engine.GET("/cgi-bin/sysconfig", a.GetSettings)
+	a.Engine.GET("/cgi-bin/sysconfig", a.Sysconfig)
 	a.Engine.GET("/cgi-bin/RevMessages", a.RevMessages)
 	a.Engine.GET("/cgi-bin/SendMessages", a.SendMessages)
 	a.Engine.GET("/cgi-bin/CallList", a.CallList)
 	a.Engine.POST("/cgi-bin/SerialSetValue", a.SerialSetValue)
-	//a.Engine.POST("/cgi-bin/FeiSetValue", a.FeiSetValue)
-	//a.Engine.POST("/cgi-bin/MoreSetValue", a.MoreSetValue)
-	//a.Engine.POST("/cgi-bin/HttpPortSetValue", a.HttpPortSetValue)
+	a.Engine.POST("/cgi-bin/FeiSetValue", a.FeiSetValue)
+	a.Engine.POST("/cgi-bin/FeiSetSetValue", a.FeiSetValue)
+	a.Engine.POST("/cgi-bin/MoreSetValue", a.MoreSetValue)
+	a.Engine.POST("/cgi-bin/HttpPortSetValue", a.HttpPortSetValue)
 	a.Engine.GET("/cgi-bin/Restart", a.Restart)
 }
 
@@ -486,13 +489,17 @@ func (a *App) GetSetting(name, def string) string {
 func (a *App) SetSetting(name, value string) error {
 	var s db.Setting
 	err := a.DB.Where("name = ?", name).First(&s).Error
-	if err != nil {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return a.DB.Create(&db.Setting{Name: name, Value: value}).Error
 	}
-	return a.DB.Model(&s).Update("value", value).Error
+	if err != nil {
+		return err
+	}
+	return a.DB.Model(&db.Setting{}).Where("name = ?", name).Update("value", value).Error
 }
 
 // HTTP 接口
+// GetSettings 返回串口设置（/cgi-bin/getSerialPort）
 func (a *App) GetSettings(c *gin.Context) {
 	settings := map[string]string{
 		"SerialController": a.GetSetting("SerialController", "COM4"),
@@ -507,6 +514,26 @@ func (a *App) GetSettings(c *gin.Context) {
 		"time":    time.Now().Unix(),
 		"msg":     "获取成功",
 	})
+}
+
+// Sysconfig 返回扁平配置（/cgi-bin/sysconfig），兼容前端各设置页面直接读取字段
+func (a *App) Sysconfig(c *gin.Context) {
+	var settings []db.Setting
+	a.DB.Find(&settings)
+	r := make(map[string]string, len(settings)+3)
+	for _, s := range settings {
+		r[s.Name] = s.Value
+	}
+	if _, ok := r["httpPort"]; !ok {
+		r["httpPort"] = "8021"
+	}
+	if _, ok := r["phoneTryNum"]; !ok {
+		r["phoneTryNum"] = "2"
+	}
+	if _, ok := r["noAnswerSendSms"]; !ok {
+		r["noAnswerSendSms"] = "禁用"
+	}
+	c.JSON(http.StatusOK, r)
 }
 
 func (a *App) RevMessages(c *gin.Context) {
@@ -528,15 +555,42 @@ func (a *App) CallList(c *gin.Context) {
 }
 
 func (a *App) Restart(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"reply": "OK"})
+	c.JSON(http.StatusOK, gin.H{"Reply": "OK"})
 	go func() {
 		time.Sleep(3 * time.Second)
+		if runtime.GOOS == "windows" {
+			// Windows: 停止并重新启动服务
+			cmd := exec.Command("cmd", "/C", "sc stop smscall & ping -n 4 127.0.0.1 >nul & sc start smscall")
+			_ = cmd.Run()
+			return
+		}
 		cmd := exec.Command("systemctl", "restart", "smscall")
-		_ = cmd.Run()
+		if err := cmd.Run(); err != nil {
+			fmt.Printf("重启服务失败: %v\n", err)
+		}
 	}()
 }
 
-// 表单提交接口
+// apiReply 返回兼容前端的大写 Reply 字段
+func apiReply(c *gin.Context, ok bool) {
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"Reply": "OK"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"Reply": "ERROR"})
+}
+
+func saveSettings(a *App, kv [][2]string) bool {
+	for _, item := range kv {
+		if err := a.SetSetting(item[0], item[1]); err != nil {
+			fmt.Printf("保存配置失败 %s=%s: %v\n", item[0], item[1], err)
+			return false
+		}
+	}
+	return true
+}
+
+// SerialSetValue 保存串口配置到数据库并同步到 config.json
 func (a *App) SerialSetValue(c *gin.Context) {
 	var req struct {
 		SerialController string `json:"SerialController"`
@@ -550,16 +604,96 @@ func (a *App) SerialSetValue(c *gin.Context) {
 		return
 	}
 
-	a.SetSetting("SerialController", req.SerialController)
-	a.SetSetting("SerialBaudRate", req.SerialBaudRate)
-	a.SetSetting("SerialDataBits", req.SerialDataBits)
-	a.SetSetting("SerialStopBits", req.SerialStopBits)
-	a.SetSetting("SerialParity", req.SerialParity)
-
-	c.JSON(http.StatusOK, gin.H{"reply": "OK"})
+	ok := saveSettings(a, [][2]string{
+		{"SerialController", req.SerialController},
+		{"SerialBaudRate", req.SerialBaudRate},
+		{"SerialDataBits", req.SerialDataBits},
+		{"SerialStopBits", req.SerialStopBits},
+		{"SerialParity", req.SerialParity},
+	})
+	if ok {
+		baud := a.parseInt(req.SerialBaudRate, 115200)
+		dataBits := a.parseInt(req.SerialDataBits, 8)
+		stopBits := a.parseInt(req.SerialStopBits, 1)
+		parity := req.SerialParity
+		if parity == "" {
+			parity = "N"
+		}
+		if err := config.UpdateSerial(req.SerialController, baud, dataBits, stopBits, parity); err != nil {
+			fmt.Printf("写入 config.json 失败: %v\n", err)
+			ok = false
+		}
+	}
+	apiReply(c, ok)
 }
 
-// 其他 SetValue 接口类似（略）
+// MoreSetValue 保存更多功能设置
+func (a *App) MoreSetValue(c *gin.Context) {
+	var req struct {
+		FeiUpateCycleTime string `json:"feiUpateCycleTime"`
+		FeiBalanceLow     string `json:"feiBalanceLow"`
+		FeiBalanceNote    string `json:"feiBalanceNote"`
+		FeiNotePhone      string `json:"feiNotePhone"`
+		NoAnswerSendSms   string `json:"noAnswerSendSms"`
+		PhoneTryNum       string `json:"phoneTryNum"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Bad Request"})
+		return
+	}
+
+	kv := [][2]string{
+		{"noAnswerSendSms", req.NoAnswerSendSms},
+		{"phoneTryNum", req.PhoneTryNum},
+	}
+	for _, item := range [][2]string{
+		{"feiUpateCycleTime", req.FeiUpateCycleTime},
+		{"feiBalanceLow", req.FeiBalanceLow},
+		{"feiBalanceNote", req.FeiBalanceNote},
+		{"feiNotePhone", req.FeiNotePhone},
+	} {
+		if item[1] != "" {
+			kv = append(kv, item)
+		}
+	}
+	apiReply(c, saveSettings(a, kv))
+}
+
+// HttpPortSetValue 保存 HTTP 端口
+func (a *App) HttpPortSetValue(c *gin.Context) {
+	var req struct {
+		HttpPort string `json:"httpPort"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Bad Request"})
+		return
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(req.HttpPort))
+	if err != nil || port < 1 || port > 65535 {
+		apiReply(c, false)
+		return
+	}
+	apiReply(c, saveSettings(a, [][2]string{{"httpPort", strconv.Itoa(port)}}))
+}
+
+// FeiSetValue 保存余额查询设置
+func (a *App) FeiSetValue(c *gin.Context) {
+	var req struct {
+		FeiNumber  string `json:"feiNumber"`
+		FeiContent string `json:"feiContent"`
+		FeiRegText string `json:"feiRegText"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Bad Request"})
+		return
+	}
+	ok := saveSettings(a, [][2]string{
+		{"feiNumber", req.FeiNumber},
+		{"feiContent", req.FeiContent},
+		{"feiRegText", req.FeiRegText},
+	})
+	apiReply(c, ok)
+}
 
 // Run 启动服务（阻塞直到服务关闭）
 func (a *App) Run() error {
