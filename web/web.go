@@ -5,6 +5,7 @@ import (
 	"SMSCall/config"
 	"SMSCall/db"
 	"SMSCall/sms"
+	"context"
 	"embed"
 	"fmt"
 	"net/http"
@@ -50,6 +51,8 @@ type App struct {
 	startTime time.Time
 	pushData  *PushData
 	httpPort  string
+	serverMu  sync.Mutex
+	server    *http.Server
 }
 
 // PushData 推送任务队列
@@ -197,8 +200,8 @@ func (a *App) setupSmsDev() {
 
 // Connect 连接短信设备
 func (a *App) Connect() error {
-	// 从 config.json 加载配置
-	if err := config.LoadConfig("config.json"); err != nil {
+	// 从配置文件加载配置
+	if err := config.Load(); err != nil {
 		return fmt.Errorf("加载配置文件失败: %w", err)
 	}
 
@@ -558,10 +561,29 @@ func (a *App) SerialSetValue(c *gin.Context) {
 
 // 其他 SetValue 接口类似（略）
 
-// Run 启动服务
-func (a *App) Run() {
+// Run 启动服务（阻塞直到服务关闭）
+func (a *App) Run() error {
+	a.httpPort = a.GetSetting("httpPort", a.httpPort)
+	addr := ":" + a.httpPort
+	srv := &http.Server{Addr: addr, Handler: a.Engine}
+	a.serverMu.Lock()
+	a.server = srv
+	a.serverMu.Unlock()
+
 	fmt.Printf("API server listening at: 0.0.0.0:%s\n", a.httpPort)
-	if err := a.Engine.Run(":" + a.httpPort); err != nil {
-		fmt.Printf("启动失败: %v\n", err)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return fmt.Errorf("启动服务失败: %w", err)
 	}
+	return nil
+}
+
+// Shutdown 优雅关闭 HTTP 服务
+func (a *App) Shutdown(ctx context.Context) error {
+	a.serverMu.Lock()
+	srv := a.server
+	a.serverMu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	return srv.Shutdown(ctx)
 }

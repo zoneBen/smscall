@@ -1,0 +1,21 @@
+[Unit]
+Description=SMSCall SMS Gateway Service
+Documentation=https://github.com/zoneBen/smscall
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/apps/smscall
+ExecStart=/opt/apps/smscall/bin/smscall -config /opt/apps/smscall/config/config.json -f /opt/apps/smscall/data/data.db -log /opt/apps/smscall/logs/smscall.log
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=smscall
+
+[Install]
+WantedBy=multi-user.target

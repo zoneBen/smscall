@@ -1,0 +1,42 @@
+name: smscall
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: default
+priority: extra
+maintainer: zoneBen
+vendor: zoneBen
+homepage: https://github.com/zoneBen/smscall
+license: Proprietary
+description: |
+  SMSCall 短信/电话网关服务。
+  默认安装目录 /opt/apps/smscall，配置目录 config，数据目录 data，日志目录 logs。
+  安装后通过 systemd 管理并默认开机自启动。
+contents:
+  - src: ${BINARY}
+    dst: /opt/apps/smscall/bin/smscall
+    expand: true
+    file_info:
+      mode: 0755
+  - src: config.json
+    dst: /opt/apps/smscall/config/config.json
+    type: config|noreplace
+    file_info:
+      mode: 0640
+  - src: packaging/linux/smscall.service
+    dst: /etc/systemd/system/smscall.service
+    file_info:
+      mode: 0644
+  - dst: /opt/apps/smscall/data
+    type: dir
+    file_info:
+      mode: 0750
+  - dst: /opt/apps/smscall/logs
+    type: dir
+    file_info:
+      mode: 0750
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh

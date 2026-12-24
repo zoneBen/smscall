@@ -1,0 +1,243 @@
+name: Build & Release Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（例如 v1.0.0；留空则使用 v0.0.0-dev.<run_number>）'
+        required: false
+        default: ''
+      create_release:
+        description: '手动触发时是否创建 GitHub Release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: '1.22.x'
+  NFPM_VERSION: '2.49.2'
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Compute version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            input="${{ github.event.inputs.version }}"
+            if [ -z "$input" ]; then
+              input="v0.0.0-dev.${{ github.run_number }}"
+            fi
+            case "$input" in
+              v*) tag="$input" ;;
+              *)  tag="v$input" ;;
+            esac
+          fi
+          version="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Tag: $tag, Version: $version"
+
+  build-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: amd64
+            goarch: amd64
+            goarm: ''
+          - target: arm64
+            goarch: arm64
+            goarm: ''
+          - target: armv7
+            goarch: arm
+            goarm: '7'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build Linux binary (${{ matrix.target }})
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p dist/bin
+          go build -trimpath -ldflags "-s -w -X main.version=${{ needs.prepare.outputs.tag }}" \
+            -o "dist/bin/smscall-${{ matrix.target }}" ./cmd
+          ls -lh "dist/bin/smscall-${{ matrix.target }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-linux-${{ matrix.target }}
+          path: dist/bin/smscall-${{ matrix.target }}
+          if-no-files-found: error
+
+  package-linux:
+    needs: [prepare, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Linux binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bin-linux-*
+          path: dist/bin
+          merge-multiple: true
+
+      - name: Install nFPM
+        run: |
+          set -euo pipefail
+          curl -sSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" -o /tmp/nfpm.tar.gz
+          tar -xzf /tmp/nfpm.tar.gz -C /tmp nfpm
+          sudo install -m 0755 /tmp/nfpm /usr/local/bin/nfpm
+          nfpm --version
+
+      - name: Build deb / rpm packages
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/packages
+          # target | nfpm arch | build rpm
+          targets=(
+            "amd64 amd64 1"
+            "arm64 arm64 1"
+            "armv7 arm7 0"
+          )
+          for row in "${targets[@]}"; do
+            read -r target nfpm_arch with_rpm <<< "$row"
+            export ARCH="$nfpm_arch"
+            export BINARY="$(pwd)/dist/bin/smscall-${target}"
+            echo "==> Building deb for ${target} (nfpm arch: ${ARCH})"
+            nfpm package --config packaging/linux/nfpm.yaml --packager deb --target dist/packages/
+            if [ "$with_rpm" = "1" ]; then
+              echo "==> Building rpm for ${target} (nfpm arch: ${ARCH})"
+              nfpm package --config packaging/linux/nfpm.yaml --packager rpm --target dist/packages/
+            fi
+          done
+          ls -lh dist/packages
+
+      - name: Build tar.gz packages
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          for target in amd64 arm64; do
+            name="smscall-${VERSION}-linux-${target}"
+            stage="dist/tar/${name}"
+            mkdir -p "${stage}/bin" "${stage}/config" "${stage}/systemd"
+            cp "dist/bin/smscall-${target}" "${stage}/bin/smscall"
+            chmod 0755 "${stage}/bin/smscall"
+            cp config.json "${stage}/config/config.json"
+            cp packaging/linux/smscall.service "${stage}/systemd/smscall.service"
+            cp packaging/linux/install.sh packaging/linux/uninstall.sh "${stage}/"
+            chmod 0755 "${stage}/install.sh" "${stage}/uninstall.sh"
+            tar -czf "dist/packages/${name}.tar.gz" -C dist/tar "${name}"
+          done
+          ls -lh dist/packages
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/packages/*
+          if-no-files-found: error
+
+  build-windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build Windows binary
+        shell: bash
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p dist/windows
+          go build -trimpath -ldflags "-s -w -X main.version=${{ needs.prepare.outputs.tag }}" \
+            -o dist/windows/smscall.exe ./cmd
+          ls -lh dist/windows/smscall.exe
+
+      - name: Build Windows installer (Inno Setup)
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$iscc" ]; then
+            choco install innosetup -y --no-progress
+          fi
+          if [ ! -f "$iscc" ]; then
+            iscc="/c/Program Files/Inno Setup 6/ISCC.exe"
+          fi
+          "$iscc" "/DMyAppVersion=${APP_VERSION}" "packaging/windows/smscall.iss"
+          ls -lh dist/windows/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/windows/*setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, package-linux, build-windows]
+    runs-on: ubuntu-latest
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true')
+    steps:
+      - name: Download Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/release
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/release
+
+      - name: Show release files
+        run: ls -lh dist/release
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: SMSCall ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: dist/release/*

@@ -1,31 +1,45 @@
 package db
 
 import (
-	"flag"
 	"fmt"
-	"gorm.io/driver/sqlite" // Sqlite driver based on CGO
-	// "github.com/glebarez/sqlite" // Pure go SQLite driver, checkout https://github.com/glebarez/sqlite for details
+	"os"
+	"path/filepath"
+
+	"github.com/glebarez/sqlite" // 纯 Go SQLite 驱动，支持无 CGO 跨平台编译
 	"gorm.io/gorm"
 )
 
 var DB *gorm.DB
 
-func init() {
+// Init 初始化数据库连接并执行迁移
+func Init(filePath string) error {
+	if filePath == "" {
+		filePath = "data.db"
+	}
+	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
+		return fmt.Errorf("创建数据库目录失败: %w", err)
+	}
+
 	var err error
-	var filePath string
-	flag.StringVar(&filePath, "f", "./data.db", "数据库存放地址")
-	flag.Parse()
 	DB, err = gorm.Open(sqlite.Open(filePath), &gorm.Config{})
 	if err != nil {
-		fmt.Printf("连接数据库失败")
+		return fmt.Errorf("连接数据库失败: %w", err)
 	}
-	Migration()
+	if err := Migration(); err != nil {
+		return fmt.Errorf("数据库迁移失败: %w", err)
+	}
+	return nil
 }
 
-func Migration() {
-
-	DB.AutoMigrate(&Setting{})
-	DB.AutoMigrate(&Messages{})
-	DB.AutoMigrate(&Call{})
-	DB.AutoMigrate(&Values{})
+func Migration() error {
+	if err := DB.AutoMigrate(&Setting{}); err != nil {
+		return err
+	}
+	if err := DB.AutoMigrate(&Messages{}); err != nil {
+		return err
+	}
+	if err := DB.AutoMigrate(&Call{}); err != nil {
+		return err
+	}
+	return DB.AutoMigrate(&Values{})
 }
